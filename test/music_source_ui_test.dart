@@ -10,7 +10,6 @@ import 'package:cy_shine_music/core/models/enums.dart';
 import 'package:cy_shine_music/core/music_sources/music_source_models.dart';
 import 'package:cy_shine_music/core/storage/settings_store.dart';
 import 'package:cy_shine_music/core/ui/app_toast.dart';
-import 'package:cy_shine_music/features/startup/startup_gate.dart';
 import 'package:cy_shine_music/features/music_sources/widgets/music_source_card.dart';
 import 'package:cy_shine_music/features/player/player_audio_handler.dart';
 import 'package:cy_shine_music/features/shell/widgets/shell_header.dart';
@@ -126,7 +125,7 @@ void main() {
             builder: (context, child) => buildPrismTestEnvironment(
               context,
               AppToastOverlay(
-                child: StartupGate(child: child ?? const SizedBox.shrink()),
+                child: child ?? const SizedBox.shrink(),
               ),
             ),
           ),

@@ -837,6 +837,14 @@ public class AudioServicePlugin implements FlutterPlugin, ActivityAware {
             try {
                 Map<?, ?> args = (Map<?, ?>)call.arguments;
                 switch (call.method) {
+                case "setStatusBarLyric": {
+                    String text = args == null ? null : (String)args.get("text");
+                    if (AudioService.instance != null) {
+                        AudioService.instance.setStatusBarLyric(text);
+                    }
+                    result.success(null);
+                    break;
+                }
                 case "setMediaItem": {
                     metadataExecutor.execute(() -> {
                         try {

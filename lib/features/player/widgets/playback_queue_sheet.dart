@@ -15,13 +15,16 @@ import '../../../core/ui/app_sheet.dart';
 import '../../../theme/app_motion.dart';
 import '../../downloads/download_history_store.dart';
 import '../player_controller.dart';
+import 'player_corner_action.dart';
 import 'player_palette.dart';
+import 'track_change_switcher.dart';
 
 const _queueEntryHeight = 66.0;
 const _queueEntrySpacing = 6.0;
 const _queueEntryRadius = 18.0;
 const _queueItemExtent = _queueEntryHeight + _queueEntrySpacing;
 const _queueListTopPadding = 12.0;
+const _queuePageTopPadding = 28.0;
 
 class PlaybackQueueButton extends StatelessWidget {
   const PlaybackQueueButton({
@@ -102,6 +105,184 @@ Future<void> showPlaybackQueueSheet(BuildContext context) {
     floating: false,
     builder: (_) => const _PlaybackQueueSheet(),
   );
+}
+
+/// Queue page embedded in the player's three-page loop. The original bottom
+/// sheet keeps its own swipe-to-remove behavior; this page shows the animated
+/// playing bars on the current row and a "locate" pill at the bottom.
+class PlaybackQueuePage extends ConsumerStatefulWidget {
+  const PlaybackQueuePage({
+    super.key,
+    this.horizontalPadding = 10,
+    this.autoLocateToken = 0,
+    this.onAutoLocateConsumed,
+  });
+
+  /// Left/right inset of the bottom action row. The player passes the same
+  /// value used by the lyrics translation toggle so both pills share one
+  /// coordinate.
+  final double horizontalPadding;
+
+  /// Changing this token asks the queue to scroll the active track into view.
+  final int autoLocateToken;
+  final ValueChanged<int>? onAutoLocateConsumed;
+
+  @override
+  ConsumerState<PlaybackQueuePage> createState() => _PlaybackQueuePageState();
+}
+
+class _PlaybackQueuePageState extends ConsumerState<PlaybackQueuePage> {
+  final ScrollController _scrollController = ScrollController();
+
+  @override
+  void initState() {
+    super.initState();
+    _scheduleAutoLocate();
+  }
+
+  @override
+  void didUpdateWidget(covariant PlaybackQueuePage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.autoLocateToken != widget.autoLocateToken) {
+      _scheduleAutoLocate();
+    }
+  }
+
+  void _scheduleAutoLocate() {
+    final token = widget.autoLocateToken;
+    if (token == 0) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || token != widget.autoLocateToken) return;
+      final state = ref.read(playerControllerProvider);
+      _locateCurrent(state.queueIndex, state.queue.length);
+      widget.onAutoLocateConsumed?.call(token);
+    });
+  }
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  void _locateCurrent(int index, int count) {
+    if (index < 0 || index >= count || !_scrollController.hasClients) return;
+    final position = _scrollController.position;
+    // Rows have a fixed extent, so the target offset is exact even if the row
+    // has not been built yet.
+    final center =
+        _queuePageTopPadding + index * _queueItemExtent + _queueEntryHeight / 2;
+    final offset = (center - position.viewportDimension / 2)
+        .clamp(position.minScrollExtent, position.maxScrollExtent)
+        .toDouble();
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _scrollController.jumpTo(offset);
+      return;
+    }
+    _scrollController.animateTo(
+      offset,
+      duration: AppMotion.medium,
+      curve: AppMotion.emphasized,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final vm = ref.watch(
+      playerControllerProvider.select(
+        (state) => (
+          queue: state.queue,
+          queueIndex: state.queueIndex,
+          track: state.track,
+          playing: state.playing,
+          loading: state.loading,
+        ),
+      ),
+    );
+    final controller = ref.read(playerControllerProvider.notifier);
+    final showLocate = vm.queue.length > 1 && vm.queueIndex >= 0;
+    // Immersive page: no card, no border, no tinted background, and no header
+    // line — it melts into the album backdrop like the cover and lyrics pages.
+    // Only a transparent list remains, so nothing breaks the immersion.
+    return Column(
+      children: [
+        Expanded(
+          child: vm.queue.isNotEmpty
+              ? ListView.separated(
+                  key: const ValueKey('player-loop-queue-list'),
+                  controller: _scrollController,
+                  padding: const EdgeInsets.fromLTRB(
+                    10,
+                    _queuePageTopPadding,
+                    10,
+                    16,
+                  ),
+                  itemCount: vm.queue.length,
+                  separatorBuilder: (_, _) =>
+                      const SizedBox(height: _queueEntrySpacing),
+                  itemBuilder: (context, index) {
+                    final entry = vm.queue[index];
+                    final active = index == vm.queueIndex;
+                    return SizedBox(
+                      height: _queueEntryHeight,
+                      child: _PlaybackQueueEntryTile(
+                        entry: entry,
+                        active: active,
+                        playing: active && vm.playing,
+                        currentTrack: active ? vm.track : null,
+                        onTap: () => controller.playQueueItem(index),
+                        // The current row shows the animated playing bars, so
+                        // it has no remove button (same as the original queue).
+                        onRemove: active
+                            ? null
+                            : () => controller.removeQueueEntry(entry),
+                        immersive: true,
+                      ),
+                    );
+                  },
+                )
+              : vm.track == null
+              ? const _PlaybackQueueEmpty()
+              : ListView(
+                  padding: const EdgeInsets.fromLTRB(
+                    10,
+                    _queuePageTopPadding,
+                    10,
+                    16,
+                  ),
+                  children: [
+                    SizedBox(
+                      height: _queueEntryHeight,
+                      child: _PlaybackQueueCurrentTrackTile(
+                        track: vm.track!,
+                        playing: vm.playing,
+                        immersive: true,
+                      ),
+                    ),
+                  ],
+                ),
+        ),
+        if (showLocate)
+          Padding(
+            padding: EdgeInsets.fromLTRB(
+              widget.horizontalPadding,
+              4,
+              widget.horizontalPadding,
+              10,
+            ),
+            child: Align(
+              alignment: Alignment.centerRight,
+              child: PlayerCornerAction(
+                icon: Icons.my_location_rounded,
+                label: '定位当前',
+                tooltip: '定位到当前播放歌曲',
+                onTap: () => _locateCurrent(vm.queueIndex, vm.queue.length),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
 }
 
 class _PlaybackQueueSheet extends ConsumerWidget {
@@ -317,6 +498,68 @@ class _PlaybackQueueSwipeRow extends StatelessWidget {
   }
 }
 
+/// Title + subtitle column for a queue entry, shared by the plain tile and the
+/// immersive track-change switcher so both render identically.
+class _QueueEntryText extends StatelessWidget {
+  const _QueueEntryText({
+    required this.title,
+    required this.subtitle,
+    required this.active,
+    required this.immersive,
+    this.ink,
+    this.muted,
+  });
+
+  final String title;
+  final String subtitle;
+  final bool active;
+  final bool immersive;
+  final Color? ink;
+  final Color? muted;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          title,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            color: immersive
+                ? (ink ?? playerInk(context)).withValues(
+                    alpha: active ? 1 : 0.72,
+                  )
+                : active
+                ? prism.Theme.of(context).colorScheme.onSurface
+                : prism.Theme.of(
+                    context,
+                  ).colorScheme.onSurface.withValues(alpha: 0.86),
+            fontSize: 14.5,
+            fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+            height: 1.15,
+          ),
+        ),
+        const SizedBox(height: 5),
+        Text(
+          subtitle,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            color: immersive
+                ? (muted ?? playerMuted(context))
+                : prism.Theme.of(context).colorScheme.onSurfaceVariant,
+            fontSize: 11.5,
+            fontWeight: FontWeight.w500,
+            height: 1.15,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 class _PlaybackQueueEntryTile extends StatelessWidget {
   const _PlaybackQueueEntryTile({
     super.key,
@@ -325,6 +568,8 @@ class _PlaybackQueueEntryTile extends StatelessWidget {
     required this.playing,
     required this.currentTrack,
     required this.onTap,
+    this.onRemove,
+    this.immersive = false,
   });
 
   final DownloadHistoryEntry entry;
@@ -332,6 +577,11 @@ class _PlaybackQueueEntryTile extends StatelessWidget {
   final bool playing;
   final PlayerTrack? currentTrack;
   final VoidCallback onTap;
+  final VoidCallback? onRemove;
+
+  /// True for the immersive in-page queue (loop player); false keeps the
+  /// original card look used by the bottom sheet.
+  final bool immersive;
 
   @override
   Widget build(BuildContext context) {
@@ -345,73 +595,152 @@ class _PlaybackQueueEntryTile extends StatelessWidget {
       if (album.trim().isNotEmpty) album.trim(),
     ].join(' · ');
 
+    final ink = immersive ? playerInk(context) : null;
+    final muted = immersive ? playerMuted(context) : null;
+    final row = Padding(
+      padding: const EdgeInsets.fromLTRB(8, 8, 10, 8),
+      child: Row(
+        children: [
+          _QueueArtwork(
+            path: entry.savedPath,
+            url: entry.picUrl,
+            bytes: active ? currentTrack?.coverBytes : null,
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            // The immersive in-page queue shares the same "switching" language
+            // as the cover/lyrics pages: when the current track changes, its
+            // title slides in instead of snapping. The original sheet keeps its
+            // untouched look (immersive == false).
+            child: immersive
+                ? TrackChangeSwitcher(
+                    transitionKey: '$title:$subtitle',
+                    incomingOffset: const Offset(0.12, 0),
+                    alignment: Alignment.centerLeft,
+                    duration: AppMotion.short,
+                    child: _QueueEntryText(
+                      title: title,
+                      subtitle: subtitle,
+                      active: active,
+                      ink: ink,
+                      muted: muted,
+                      immersive: immersive,
+                    ),
+                  )
+                : _QueueEntryText(
+                    title: title,
+                    subtitle: subtitle,
+                    active: active,
+                    ink: ink,
+                    muted: muted,
+                    immersive: immersive,
+                  ),
+          ),
+          const SizedBox(width: 4),
+          if (onRemove != null)
+            IconButton(
+              tooltip: '从播放列表移除',
+              onPressed: onRemove,
+              visualDensity: VisualDensity.compact,
+              icon: Icon(
+                Icons.remove_circle_outline_rounded,
+                color: immersive
+                    ? (muted ?? playerMuted(context))
+                    : prism.Theme.of(context).colorScheme.onSurfaceVariant,
+                size: 22,
+              ),
+            )
+          else if (active)
+            _PlaybackStateIcon(
+              playing: playing,
+              color: immersive ? playerInk(context) : null,
+            )
+          else
+            Text(
+              entry.qualityCode.toUpperCase(),
+              style: TextStyle(
+                color: prism.Theme.of(
+                  context,
+                ).colorScheme.onSurfaceVariant.withValues(alpha: 0.78),
+                fontSize: 9.5,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+        ],
+      ),
+    );
+
+    if (immersive) {
+      // Fully transparent, borderless row that melts into the immersive
+      // album backdrop. Only spacing + the active title's brightness mark the
+      // current track — no card, no divider, no tinted background.
+      return Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(_queueEntryRadius),
+          child: row,
+        ),
+      );
+    }
+
     return prism.Card(
       radius: _queueEntryRadius,
       isSelected: active,
       onPressed: onTap,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(8, 8, 10, 8),
-        child: Row(
-          children: [
-            _QueueArtwork(
-              path: entry.savedPath,
-              url: entry.picUrl,
-              bytes: active ? currentTrack?.coverBytes : null,
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: active
-                          ? prism.Theme.of(context).colorScheme.onSurface
-                          : prism.Theme.of(
-                              context,
-                            ).colorScheme.onSurface.withValues(alpha: 0.86),
-                      fontSize: 14.5,
-                      fontWeight: active ? FontWeight.w600 : FontWeight.w500,
-                      height: 1.15,
-                    ),
-                  ),
-                  const SizedBox(height: 5),
-                  Text(
-                    subtitle,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: prism.Theme.of(
-                        context,
-                      ).colorScheme.onSurfaceVariant,
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w500,
-                      height: 1.15,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 8),
-            if (active)
-              _PlaybackStateIcon(playing: playing)
-            else
-              Text(
-                entry.qualityCode.toUpperCase(),
-                style: TextStyle(
-                  color: prism.Theme.of(
-                    context,
-                  ).colorScheme.onSurfaceVariant.withValues(alpha: 0.78),
-                  fontSize: 9.5,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-          ],
+      child: row,
+    );
+  }
+}
+
+/// Title + subtitle column for the standalone current-track tile, shared by
+/// the plain tile and the immersive track-change switcher.
+class _QueueCurrentText extends StatelessWidget {
+  const _QueueCurrentText({
+    required this.title,
+    required this.subtitle,
+    required this.immersive,
+    this.ink,
+    this.muted,
+  });
+
+  final String title;
+  final String subtitle;
+  final bool immersive;
+  final Color? ink;
+  final Color? muted;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          title,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            color: immersive
+                ? (ink ?? playerInk(context))
+                : prism.Theme.of(context).colorScheme.onSurface,
+            fontSize: 14.5,
+            fontWeight: FontWeight.w600,
+          ),
         ),
-      ),
+        const SizedBox(height: 5),
+        Text(
+          subtitle,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            color: immersive
+                ? (muted ?? playerMuted(context))
+                : prism.Theme.of(context).colorScheme.onSurfaceVariant,
+            fontSize: 11.5,
+            fontWeight: FontWeight.w500,
+          ),
+        ),
+      ],
     );
   }
 }
@@ -420,10 +749,12 @@ class _PlaybackQueueCurrentTrackTile extends StatelessWidget {
   const _PlaybackQueueCurrentTrackTile({
     required this.track,
     required this.playing,
+    this.immersive = false,
   });
 
   final PlayerTrack track;
   final bool playing;
+  final bool immersive;
 
   @override
   Widget build(BuildContext context) {
@@ -431,9 +762,9 @@ class _PlaybackQueueCurrentTrackTile extends StatelessWidget {
       track.artist,
       if (track.album.trim().isNotEmpty) track.album.trim(),
     ].join(' · ');
-    return prism.Card(
-      radius: _queueEntryRadius,
-      inert: true,
+    final ink = immersive ? playerInk(context) : null;
+    final muted = immersive ? playerMuted(context) : null;
+    final row = Padding(
       padding: const EdgeInsets.fromLTRB(8, 8, 10, 8),
       child: Row(
         children: [
@@ -444,44 +775,49 @@ class _PlaybackQueueCurrentTrackTile extends StatelessWidget {
           ),
           const SizedBox(width: 12),
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  track.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: prism.Theme.of(context).colorScheme.onSurface,
-                    fontSize: 14.5,
-                    fontWeight: FontWeight.w600,
+            child: immersive
+                ? TrackChangeSwitcher(
+                    transitionKey: '${track.title}:$subtitle',
+                    incomingOffset: const Offset(0.12, 0),
+                    alignment: Alignment.centerLeft,
+                    duration: AppMotion.short,
+                    child: _QueueCurrentText(
+                      title: track.title,
+                      subtitle: subtitle,
+                      immersive: immersive,
+                      ink: ink,
+                      muted: muted,
+                    ),
+                  )
+                : _QueueCurrentText(
+                    title: track.title,
+                    subtitle: subtitle,
+                    immersive: immersive,
+                    ink: ink,
+                    muted: muted,
                   ),
-                ),
-                const SizedBox(height: 5),
-                Text(
-                  subtitle,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: prism.Theme.of(context).colorScheme.onSurfaceVariant,
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-              ],
-            ),
           ),
-          _PlaybackStateIcon(playing: playing),
+          _PlaybackStateIcon(
+            playing: playing,
+            color: immersive ? playerInk(context) : null,
+          ),
         ],
       ),
     );
+
+    if (immersive) return row;
+    return prism.Card(radius: _queueEntryRadius, inert: true, child: row);
   }
 }
 
 class _PlaybackStateIcon extends StatefulWidget {
-  const _PlaybackStateIcon({required this.playing});
+  const _PlaybackStateIcon({required this.playing, this.color});
 
   final bool playing;
+
+  /// Immersive pages pass the player ink so the bars read on the album
+  /// backdrop; the bottom sheet leaves it null and uses the surface colour.
+  final Color? color;
 
   @override
   State<_PlaybackStateIcon> createState() => _PlaybackStateIconState();
@@ -530,6 +866,7 @@ class _PlaybackStateIconState extends State<_PlaybackStateIcon>
 
   @override
   Widget build(BuildContext context) {
+    final tint = widget.color ?? prism.Theme.of(context).colorScheme.onSurface;
     return SizedBox.square(
       dimension: 24,
       child: AnimatedSwitcher(
@@ -539,11 +876,12 @@ class _PlaybackStateIconState extends State<_PlaybackStateIcon>
                 key: const ValueKey('playing-bars'),
                 animation: _controller,
                 animate: !_animationsDisabled,
+                color: tint,
               )
             : Icon(
                 Icons.play_arrow_rounded,
                 key: ValueKey('play-arrow'),
-                color: prism.Theme.of(context).colorScheme.onSurface,
+                color: tint,
                 size: 24,
               ),
       ),
@@ -556,9 +894,11 @@ class _AnimatedPlayingBars extends AnimatedWidget {
     super.key,
     required Animation<double> animation,
     required this.animate,
+    required this.color,
   }) : super(listenable: animation);
 
   final bool animate;
+  final Color color;
 
   @override
   Widget build(BuildContext context) {
@@ -585,7 +925,7 @@ class _AnimatedPlayingBars extends AnimatedWidget {
                 width: 2.6,
                 height: barHeights[index],
                 decoration: BoxDecoration(
-                  color: prism.Theme.of(context).colorScheme.onSurface,
+                  color: color,
                   borderRadius: BorderRadius.circular(999),
                 ),
               ),

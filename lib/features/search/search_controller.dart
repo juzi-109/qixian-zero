@@ -6,7 +6,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/api/dio_factory.dart';
 import '../../core/api/music_api.dart';
 import '../../core/models/apple_music_service.dart';
+import '../../core/models/catalog_result.dart';
 import '../../core/models/enums.dart';
+import '../../core/models/music_info.dart';
 import '../../core/models/search_response.dart';
 import '../../core/models/search_category.dart';
 import '../../core/services/app_logger.dart';
@@ -18,7 +20,7 @@ class SearchQuery {
     required this.keyword,
     required this.source,
     required this.page,
-    this.category = SearchCategory.all,
+    this.category = SearchCategory.songs,
   });
 
   final String keyword;
@@ -53,13 +55,16 @@ class SearchQuery {
 class SearchState {
   const SearchState({
     this.keyword = '',
-    this.category = SearchCategory.all,
+    this.category = SearchCategory.songs,
     this.source = MusicSource.all,
     this.page = 1,
     this.loading = false,
+    this.loadingMore = false,
     this.error,
+    this.loadMoreError,
     this.response,
     this.searchActive = false,
+    this.appendCount = 0,
   });
 
   final String keyword;
@@ -67,9 +72,20 @@ class SearchState {
   final MusicSource source;
   final int page;
   final bool loading;
+  final bool loadingMore;
   final String? error;
+  final String? loadMoreError;
   final SearchResponse? response;
   final bool searchActive;
+
+  /// Increments every time a page is appended. The UI uses this to tell an
+  /// append apart from a fresh search without guessing from page/response.
+  final int appendCount;
+
+  bool get hasMore {
+    final current = response;
+    return current != null && page < current.allPage;
+  }
 
   bool get isSearchActive =>
       searchActive || loading || response != null || keyword.trim().isNotEmpty;
@@ -80,20 +96,28 @@ class SearchState {
     MusicSource? source,
     int? page,
     bool? loading,
+    bool? loadingMore,
     Object? error = _sentinel,
+    Object? loadMoreError = _sentinel,
     Object? response = _sentinel,
     bool? searchActive,
+    int? appendCount,
   }) => SearchState(
     category: category ?? this.category,
     keyword: keyword ?? this.keyword,
     source: source ?? this.source,
     page: page ?? this.page,
     loading: loading ?? this.loading,
+    loadingMore: loadingMore ?? this.loadingMore,
     error: identical(error, _sentinel) ? this.error : error as String?,
+    loadMoreError: identical(loadMoreError, _sentinel)
+        ? this.loadMoreError
+        : loadMoreError as String?,
     response: identical(response, _sentinel)
         ? this.response
         : response as SearchResponse?,
     searchActive: searchActive ?? this.searchActive,
+    appendCount: appendCount ?? this.appendCount,
   );
 
   static const _sentinel = Object();
@@ -233,6 +257,7 @@ class SearchController extends Notifier<SearchState> {
     required String keyword,
     MusicSource? source,
     int page = 1,
+    bool append = false,
   }) async {
     final cleaned = keyword.trim();
     if (cleaned.isEmpty) {
@@ -262,19 +287,30 @@ class SearchController extends Notifier<SearchState> {
       keyword: cleaned,
       source: activeSource,
       page: page,
-      loading: false,
+      loading: !append,
+      loadingMore: append,
       error: null,
+      loadMoreError: null,
       searchActive: true,
-      response: null,
+      response: append ? state.response : null,
     );
 
     final cached = _responseCache[query];
     if (cached != null) {
-      state = state.copyWith(response: cached);
+      state = state.copyWith(
+        response: append ? _mergePages(state.response, cached) : cached,
+        loading: false,
+        loadingMore: false,
+        appendCount: append ? state.appendCount + 1 : state.appendCount,
+      );
       return;
     }
 
-    state = state.copyWith(loading: true);
+    // NOTE: do NOT force `loading` back to true here. A load-more (append)
+    // already set loading:false / loadingMore:true above; flipping loading
+    // to true made CatalogResults swap the whole list for the full-screen
+    // "正在搜索" view, which detached the ScrollController and jumped to top.
+    // A fresh search already has loading:true from the copyWith above.
     final existing = _inFlight[query];
     final future =
         existing ??
@@ -317,7 +353,13 @@ class SearchController extends Notifier<SearchState> {
               'page=$page count=${result.list.length}',
         ),
       );
-      state = state.copyWith(loading: false, response: result, error: null);
+      state = state.copyWith(
+        loading: false,
+        loadingMore: false,
+        response: append ? _mergePages(state.response, result) : result,
+        appendCount: append ? state.appendCount + 1 : state.appendCount,
+        error: null,
+      );
     } on DioException catch (e) {
       if (!identical(request, _activeRequest)) return;
       unawaited(
@@ -327,7 +369,12 @@ class SearchController extends Notifier<SearchState> {
               'page=$page error=$e',
         ),
       );
-      state = state.copyWith(loading: false, error: describeDioError(e));
+      state = state.copyWith(
+        loading: false,
+        loadingMore: false,
+        error: append ? null : describeDioError(e),
+        loadMoreError: append ? describeDioError(e) : null,
+      );
     } catch (e) {
       if (!identical(request, _activeRequest)) return;
       unawaited(
@@ -337,7 +384,12 @@ class SearchController extends Notifier<SearchState> {
               'page=$page error=$e',
         ),
       );
-      state = state.copyWith(loading: false, error: e.toString());
+      state = state.copyWith(
+        loading: false,
+        loadingMore: false,
+        error: append ? null : e.toString(),
+        loadMoreError: append ? e.toString() : null,
+      );
     } finally {
       if (existing == null && identical(_inFlight[query], future)) {
         _inFlight.remove(query);
@@ -345,7 +397,63 @@ class SearchController extends Notifier<SearchState> {
     }
   }
 
+  Future<void> loadMore() {
+    if (state.category == SearchCategory.all ||
+        state.loading ||
+        state.loadingMore ||
+        !state.hasMore) {
+      return Future<void>.value();
+    }
+    return search(keyword: state.keyword, page: state.page + 1, append: true);
+  }
+
+  SearchResponse _mergePages(SearchResponse? previous, SearchResponse next) {
+    if (previous == null) return next;
+
+    // Songs live in `list`; albums/artists/playlists live in `catalog`. Merge
+    // whichever collection the current category actually uses, de-duplicated.
+    final seenMusic = <String>{};
+    final mergedList = <MusicInfo>[
+      for (final music in [...previous.list, ...next.list])
+        if (seenMusic.add('${music.source.code}:${music.id}')) music,
+    ];
+
+    final mergedCatalog = <SearchCategory, List<CatalogItem>>{
+      ...previous.catalog,
+    };
+    for (final entry in next.catalog.entries) {
+      final seenItem = <String>{};
+      final combined = <CatalogItem>[
+        for (final item in [
+          ...mergedCatalog[entry.key] ?? const <CatalogItem>[],
+          ...entry.value,
+        ])
+          if (seenItem.add(item.key)) item,
+      ];
+      mergedCatalog[entry.key] = combined;
+    }
+
+    final category = state.category;
+    final mergedCount = category == SearchCategory.songs
+        ? mergedList.length
+        : mergedCatalog[category]?.length ?? 0;
+    return SearchResponse(
+      list: mergedList,
+      page: next.page,
+      limit: next.limit,
+      allPage: next.allPage,
+      total: next.total > 0 ? next.total : mergedCount,
+      source: next.source,
+      catalog: mergedCatalog,
+      notices: {...previous.notices, ...next.notices}.toList(growable: false),
+    );
+  }
+
   void retry() {
+    if (state.loadMoreError != null) {
+      unawaited(loadMore());
+      return;
+    }
     _responseCache.remove(
       SearchQuery(
         keyword: state.keyword,

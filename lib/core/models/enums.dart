@@ -37,10 +37,11 @@ const List<MusicSource> kManageableSearchSources = [
   MusicSource.am,
 ];
 const Set<MusicSource> kDefaultEnabledSearchSources = {
-  MusicSource.kw,
-  MusicSource.kg,
   MusicSource.tx,
   MusicSource.wy,
+  MusicSource.kg,
+  MusicSource.kw,
+  MusicSource.mg,
   MusicSource.qs,
   MusicSource.am,
 };
@@ -167,10 +168,13 @@ enum OnlinePlaybackQuality {
   final String description;
   final Quality? preferredQuality;
 
-  static OnlinePlaybackQuality fromCode(String? code) {
+  static OnlinePlaybackQuality fromCode(
+    String? code, {
+    OnlinePlaybackQuality fallback = highest,
+  }) {
     for (final preference in values) {
       if (preference.code == code) return preference;
     }
-    return highest;
+    return fallback;
   }
 }

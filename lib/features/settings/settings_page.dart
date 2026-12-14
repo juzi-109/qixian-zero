@@ -23,7 +23,6 @@ import '../../core/storage/settings_backup_service.dart';
 import '../../core/sync/webdav_sync_controller.dart';
 import '../../core/ui/app_toast.dart';
 import '../../core/ui/car_display_layout.dart';
-import '../debug/widgets/log_recording_menu.dart';
 import '../equalizer/equalizer_store.dart';
 import '../player/sleep_timer_controller.dart';
 import '../player/widgets/player_sleep_timer_sheet.dart';
@@ -31,7 +30,6 @@ import '../shell/shell_toolbar_visibility.dart';
 import '../shell/shell_bottom_area.dart';
 import '../shell/widgets/scrolling_page_header.dart';
 import '../songs/local_song_scan_cache.dart';
-import '../update/app_update_prompt.dart';
 import 'settings_section.dart';
 import 'widgets/app_icon_sheet.dart';
 import 'widgets/apple_music_settings_action.dart';
@@ -51,26 +49,16 @@ class SettingsPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final settings = ref.watch(settingsProvider);
-    final sourceState = section == SettingsSection.network
-        ? ref.watch(musicSourceControllerProvider)
-        : null;
-    final webDavState = section == SettingsSection.network
-        ? ref.watch(webDavSyncControllerProvider)
-        : null;
-    final equalizer = section == SettingsSection.playback
-        ? ref.watch(equalizerProvider)
-        : null;
-    final searchSources = section == SettingsSection.playback
-        ? ref.watch(effectiveSearchSourcesProvider)
-        : const <MusicSource>{};
+    final sourceState = ref.watch(musicSourceControllerProvider);
+    final webDavState = ref.watch(webDavSyncControllerProvider);
+    final equalizer = ref.watch(equalizerProvider);
+    final searchSources = ref.watch(effectiveSearchSourcesProvider);
     final defaultSearchSource = settings.effectiveDefaultSearchSource(
       searchSources,
     );
-    final appIcon =
-        section == SettingsSection.appearance && supportsCustomAppIcons
-        ? ref.watch(appIconProvider)
-        : null;
+    final appIcon = supportsCustomAppIcons ? ref.watch(appIconProvider) : null;
     final versionLabel = ref.watch(appVersionLabelProvider);
+    final appVersion = ref.watch(appVersionProvider);
     final baseTheme = Theme.of(context);
     final scheme = baseTheme.colorScheme;
 
@@ -104,21 +92,7 @@ class SettingsPage extends ConsumerWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        if (section == null)
-                          SettingsCard(
-                            title: null,
-                            children: [
-                              for (final category in SettingsSection.values)
-                                SettingsAction(
-                                  key: ValueKey('settings-${category.name}'),
-                                  icon: category.icon,
-                                  title: category.title,
-                                  trailing: Icons.chevron_right_rounded,
-                                  destination: category.location,
-                                ),
-                            ],
-                          ),
-                        if (section == SettingsSection.network)
+                        if (true)
                           SettingsCard(
                             title: null,
                             children: [
@@ -187,7 +161,7 @@ class SettingsPage extends ConsumerWidget {
                               ),
                             ],
                           ),
-                        if (section == SettingsSection.playback)
+                        if (true)
                           SettingsCard(
                             title: null,
                             children: [
@@ -377,13 +351,22 @@ class SettingsPage extends ConsumerWidget {
                                       value,
                                     ),
                               ),
+                              SettingsSwitchAction(
+                                key: const ValueKey('status-bar-lyric-setting'),
+                                icon: Icons.subtitles_rounded,
+                                title: '状态栏歌词',
+                                value: settings.statusBarLyricEnabled,
+                                onChanged: (value) => ref
+                                    .read(settingsProvider.notifier)
+                                    .setStatusBarLyricEnabled(value),
+                              ),
                             ],
                           ),
-                        if (section == SettingsSection.downloads) ...[
+                        if (true) ...[
                           const StoragePermissionCard(),
                           const SizedBox(height: 24),
                         ],
-                        if (section == SettingsSection.downloads)
+                        if (true)
                           SettingsCard(
                             title: '下载',
                             children: [
@@ -493,7 +476,7 @@ class SettingsPage extends ConsumerWidget {
                               ),
                             ],
                           ),
-                        if (section == SettingsSection.downloads) ...[
+                        if (true) ...[
                           const SizedBox(height: 24),
                           SettingsCard(
                             title: '音乐扫描',
@@ -591,23 +574,12 @@ class SettingsPage extends ConsumerWidget {
                             ],
                           ),
                         ],
-                        if (section == SettingsSection.appearance) ...[
+                        if (true) ...[
                           const AppearanceThemeSettings(),
                           const SizedBox(height: 16),
                           SettingsCard(
                             title: null,
                             children: [
-                              SettingsSwitchAction(
-                                key: const ValueKey(
-                                  'skip-startup-screen-setting',
-                                ),
-                                icon: Icons.skip_next_rounded,
-                                title: '跳过启动页',
-                                value: settings.skipStartupScreen,
-                                onChanged: (value) => ref
-                                    .read(settingsProvider.notifier)
-                                    .setSkipStartupScreen(value),
-                              ),
                               if (supportsCustomAppIcons)
                                 SettingsAction(
                                   icon: Icons.apps_rounded,
@@ -717,29 +689,8 @@ class SettingsPage extends ConsumerWidget {
                             ],
                           ),
                         ],
-                        if (section == SettingsSection.appearance)
-                          const PlayerAppearanceSettings(),
-                        if (section == SettingsSection.about)
-                          SettingsCard(
-                            title: null,
-                            children: [
-                              SettingsAction(
-                                key: const ValueKey('check-update-setting'),
-                                icon: Icons.system_update_alt_rounded,
-                                title: '检查更新',
-                                value: versionLabel,
-                                trailing: Symbols.chevron_right,
-                                onTap: () => unawaited(
-                                  checkForAppUpdate(
-                                    context,
-                                    ref,
-                                    showFeedback: true,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        if (section == SettingsSection.debug)
+                        if (true) const PlayerAppearanceSettings(),
+                        if (true)
                           SettingsCard(
                             title: null,
                             children: [
@@ -749,7 +700,6 @@ class SettingsPage extends ConsumerWidget {
                                     .read(settingsProvider.notifier)
                                     .setDebugMode(value),
                               ),
-                              const LogRecordingMenu(),
                               if (settings.debugMode) ...[
                                 const SizedBox(height: 12),
                                 SettingsAction(
@@ -761,7 +711,7 @@ class SettingsPage extends ConsumerWidget {
                               ],
                             ],
                           ),
-                        if (section == null) ...[
+                        if (true) ...[
                           const SizedBox(height: 16),
                           SettingsCard(
                             title: '配置',
@@ -787,16 +737,26 @@ class SettingsPage extends ConsumerWidget {
                             ],
                           ),
                         ],
-                        if (section == null) ...[
+                        if (true) ...[
                           const SizedBox(height: 32),
                           Text(
                             versionLabel,
                             textAlign: TextAlign.center,
                             style: TextStyle(
                               color: scheme.outline,
-                              fontSize: 10,
-                              fontWeight: FontWeight.w600,
-                              letterSpacing: 2,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: 1,
+                            ),
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            '版本 $appVersion',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              color: scheme.outline,
+                              fontSize: 9,
+                              letterSpacing: 1,
                             ),
                           ),
                         ],

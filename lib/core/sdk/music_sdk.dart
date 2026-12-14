@@ -126,7 +126,9 @@ class MusicSdkAggregator {
       list: sortByKeyword(merged, trimmed),
       page: page,
       source: MusicSource.all,
-      allPage: page + 1,
+      // Stop when an aggregate page comes back empty so the list can show
+      // "没有更多了" instead of requesting page after empty page forever.
+      allPage: merged.isEmpty ? page : page + 1,
       total: merged.length,
     );
   }

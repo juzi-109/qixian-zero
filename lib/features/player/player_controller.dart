@@ -29,6 +29,7 @@ import 'player_audio_handler.dart';
 import 'player_models.dart';
 import 'player_session_snapshot.dart';
 import 'player_session_store.dart';
+import 'status_bar_lyric.dart';
 import 'vivo_music_metadata.dart';
 
 export 'player_models.dart';
@@ -135,13 +136,14 @@ class PlayerController extends StateNotifier<PlayerState>
       onRepeatMode: _handleSystemRepeatMode,
       onShuffleMode: _handleSystemShuffleMode,
       onVivoLoopMode: _handleVivoLoopMode,
+      onCyclePlaybackMode: () async => cyclePlaybackMode(),
     );
     _subscriptions = [
       _audioHandler.positionStream.listen((position) {
         if (!mounted || _transportSuppressionToken != null) return;
         state = state.copyWith(position: position);
         _recordPlaybackProgress(position);
-        _syncBluetoothMetadata();
+        _syncLyricMetadata();
         _schedulePositionCheckpoint();
         _scheduleGrooveShift();
       }),
@@ -165,7 +167,7 @@ class PlayerController extends StateNotifier<PlayerState>
           playing: playerState.playing,
           processingState: _mapProcessingState(playerState.processingState),
         );
-        _syncBluetoothMetadata();
+        _syncLyricMetadata();
         if ((wasPlaying && !playerState.playing) ||
             playerState.processingState == BassProcessingState.completed) {
           _persistPositionCheckpoint();
@@ -189,8 +191,9 @@ class PlayerController extends StateNotifier<PlayerState>
       }
       if (previous?.bluetoothLyricEnabled != next.bluetoothLyricEnabled ||
           previous?.bluetoothFullLyricEnabled !=
-              next.bluetoothFullLyricEnabled) {
-        _syncBluetoothMetadata(force: true);
+              next.bluetoothFullLyricEnabled ||
+          previous?.statusBarLyricEnabled != next.statusBarLyricEnabled) {
+        _syncLyricMetadata(force: true);
       }
     });
     _ref.listen<EqualizerSettings>(equalizerProvider, (_, next) {
@@ -369,7 +372,7 @@ class PlayerController extends StateNotifier<PlayerState>
             processingState: PlayerProcessingState.ready,
           );
       _traceGrooveShift('handoff_applied');
-      _syncBluetoothMetadata(force: true);
+      _syncLyricMetadata(force: true);
       _persistFullSession();
       unawaited(_loadGrooveShiftMetadata(track, entry, token));
     } else if (phase == 'finished' || phase == 'cancelled') {
@@ -400,7 +403,7 @@ class PlayerController extends StateNotifier<PlayerState>
       final parsed = await compute(KaraokeLyricsParser.parseEmbedded, raw);
       if (!mounted || !identical(_requestToken, token)) return;
       state = state.copyWith(lyrics: parsed, lyricLoading: false);
-      _syncBluetoothMetadata(force: true);
+      _syncLyricMetadata(force: true);
     } else if (entry.musicInfo != null) {
       await _loadLyricsForMusic(
         entry.musicInfo!,
@@ -464,6 +467,7 @@ class PlayerController extends StateNotifier<PlayerState>
   Stopwatch? _bufferingStopwatch;
   final BluetoothLyricMetadataCoordinator _bluetoothLyricMetadata =
       BluetoothLyricMetadataCoordinator();
+  final StatusBarLyricCoordinator _statusBarLyric = StatusBarLyricCoordinator();
   final VivoLyricEncoder _vivoLyricEncoder = VivoLyricEncoder();
 
   MusicInfo? get currentMusic => _currentMusic;
@@ -1481,7 +1485,7 @@ class PlayerController extends StateNotifier<PlayerState>
         'quality=${_singleLine(track.qualityLabel)} '
         'title="${_singleLine(track.title)}"',
       );
-      _syncBluetoothMetadata(force: true);
+      _syncLyricMetadata(force: true);
       _syncQueueAvailability();
       _persistFullSession();
       if (!identical(_requestToken, token)) return false;
@@ -1530,7 +1534,7 @@ class PlayerController extends StateNotifier<PlayerState>
               duration: _audioHandler.duration ?? state.duration,
               playing: _audioHandler.playing,
             );
-        _syncBluetoothMetadata(force: true);
+        _syncLyricMetadata(force: true);
         return true;
       }
 
@@ -2001,7 +2005,29 @@ class PlayerController extends StateNotifier<PlayerState>
   void _publishMediaMetadata(MediaItem item) {
     _audioHandler.updateMediaMetadata(_withVivoLyrics(item));
     _bluetoothLyricMetadata.reset();
-    _syncBluetoothMetadata(force: true);
+    _syncLyricMetadata(force: true);
+  }
+
+  void _syncLyricMetadata({bool force = false}) {
+    _syncBluetoothMetadata(force: force);
+    _syncStatusBarLyric(force: force);
+  }
+
+  void _syncStatusBarLyric({bool force = false}) {
+    if (!mounted) return;
+    final text = _statusBarLyric.next(
+      enabled: _ref.read(settingsProvider).statusBarLyricEnabled,
+      playing: state.playing,
+      loading: state.loading,
+      buffering: state.buffering,
+      completed: state.processingState == PlayerProcessingState.completed,
+      hasTrack: state.track != null,
+      lyrics: state.lyrics,
+      position: state.position,
+      force: force,
+    );
+    if (text == null) return;
+    unawaited(_audioHandler.setStatusBarLyric(text));
   }
 
   void _syncBluetoothMetadata({bool force = false}) {
@@ -2403,7 +2429,7 @@ class PlayerController extends StateNotifier<PlayerState>
       );
       if (!mounted || !identical(_requestToken, token)) return;
       state = state.withLoadedLyrics(info: lyricInfo, parsed: parsed);
-      _syncBluetoothMetadata(force: true);
+      _syncLyricMetadata(force: true);
     } on TimeoutException catch (e) {
       await AppLogger.write(
         'player',
@@ -2430,6 +2456,8 @@ class PlayerController extends StateNotifier<PlayerState>
         queueIndex: _hasCurrentQueueTrack ? _queueIndex : null,
       );
       _bluetoothLyricMetadata.reset();
+      _statusBarLyric.reset();
+      unawaited(_audioHandler.setStatusBarLyric(''));
     } catch (e) {
       await AppLogger.write(
         'player',

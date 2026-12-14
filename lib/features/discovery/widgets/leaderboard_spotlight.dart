@@ -74,7 +74,7 @@ class LeaderboardSpotlight extends ConsumerWidget {
                   return ListView.separated(
                     key: PageStorageKey('leaderboard-spotlight-${source.code}'),
                     scrollDirection: Axis.horizontal,
-                    physics: const BouncingScrollPhysics(),
+                    physics: const ClampingScrollPhysics(),
                     padding: const EdgeInsets.symmetric(horizontal: 2),
                     itemCount: featured.length,
                     separatorBuilder: (_, _) => const SizedBox(width: 10),

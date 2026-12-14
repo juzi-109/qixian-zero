@@ -10,6 +10,7 @@ import '../../shell/player_transition.dart';
 import '../player_controller.dart';
 import 'immersive_album_art.dart';
 import 'mini_lyrics_panel.dart';
+import 'player_corner_action.dart';
 import 'player_layout.dart';
 import 'player_palette.dart';
 import 'player_cover_actions_sheet.dart';
@@ -25,11 +26,16 @@ class AlbumPage extends ConsumerWidget {
     this.wide = false,
     this.immersive = false,
     this.onOpenLyrics,
+    this.cornerPadding = 0,
   });
 
   final bool wide;
   final bool immersive;
   final VoidCallback? onOpenLyrics;
+
+  /// Right inset for the bottom corner action so it lines up with the lyrics
+  /// page's translation toggle.
+  final double cornerPadding;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -175,8 +181,34 @@ class AlbumPage extends ConsumerWidget {
                     ? playerCompactOuterInset + playerContentInset
                     : 0,
                 bottom: _miniLyricsBottomInset,
-                width: math.min(320, constraints.maxWidth * 0.78),
+                // Leave room on the right for the corner pill so the two never
+                // overlap.
+                width: math.min(
+                  320.0,
+                  math.max(
+                    140.0,
+                    constraints.maxWidth -
+                        (immersive
+                            ? playerCompactOuterInset + playerContentInset
+                            : 0) -
+                        106,
+                  ),
+                ),
                 child: MiniLyricsPanel(onOpenLyrics: onOpenLyrics!),
+              ),
+            if (!wide)
+              Positioned(
+                right: cornerPadding,
+                bottom: 10,
+                child: PlayerCornerAction(
+                  icon: Icons.panorama_rounded,
+                  label: immersive ? '退出沉浸' : '沉浸播放',
+                  tooltip: immersive ? '退出沉浸式播放效果' : '开启沉浸式播放效果',
+                  active: immersive,
+                  onTap: () => ref
+                      .read(settingsProvider.notifier)
+                      .setImmersivePlayerEnabled(!immersive),
+                ),
               ),
           ],
         );

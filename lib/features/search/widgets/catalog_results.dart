@@ -36,7 +36,11 @@ class CatalogResults extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final response = state.response;
-    if (state.loading) {
+    // Keep the list mounted whenever we still have data. A load-more may briefly
+    // set loading while appending; swapping in the full-screen spinner detaches
+    // the ScrollController and snaps the user back to the top. The footer shows
+    // the append progress instead.
+    if (state.loading && response == null) {
       return const ExpressiveLoadingStatus(
         title: '正在搜索',
         subtitle: '正在寻找与你有关的音乐',
@@ -96,16 +100,12 @@ class CatalogResults extends ConsumerWidget {
             children: [
               Expanded(
                 child: Text(
-                  '${state.category.label} · 本页 ${response.visibleCount} 项',
+                  '${state.category.label} · 共 ${response.total > 0 ? response.total : response.visibleCount} 项',
                   style: TextStyle(
                     color: scheme.onSurfaceVariant,
                     fontSize: 12,
                   ),
                 ),
-              ),
-              Text(
-                '第 ${state.page} 页',
-                style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12),
               ),
             ],
           ),
@@ -146,6 +146,9 @@ class CatalogResults extends ConsumerWidget {
       }
       if (overview) children.add(const SizedBox(height: 14));
     }
+    if (!overview) {
+      children.add(_SongPaginationFooter(state: state));
+    }
     return ListView.builder(
       controller: scrollController,
       padding: EdgeInsets.fromLTRB(
@@ -157,6 +160,46 @@ class CatalogResults extends ConsumerWidget {
       itemCount: children.length,
       itemBuilder: (_, index) => children[index],
     );
+  }
+}
+
+class _SongPaginationFooter extends ConsumerWidget {
+  const _SongPaginationFooter({required this.state});
+
+  final SearchState state;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final scheme = Theme.of(context).colorScheme;
+    if (state.loadingMore) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: 22),
+        child: Center(child: CircularProgressIndicator()),
+      );
+    }
+    if (state.loadMoreError != null) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 14),
+        child: Center(
+          child: TextButton.icon(
+            onPressed: () =>
+                ref.read(searchControllerProvider.notifier).loadMore(),
+            icon: const Icon(Icons.refresh_rounded),
+            label: const Text('加载失败，点击重试'),
+          ),
+        ),
+      );
+    }
+    if (!state.hasMore) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 20),
+        child: Text(
+          '没有更多了',
+          style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12),
+        ),
+      );
+    }
+    return const SizedBox.shrink();
   }
 }
 

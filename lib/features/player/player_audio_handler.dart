@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:audio_service/audio_service.dart';
 import 'package:audio_session/audio_session.dart';
@@ -10,6 +9,7 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../../core/models/enums.dart';
@@ -27,6 +27,14 @@ typedef PlayerRepeatModeCallback =
 typedef PlayerShuffleModeCallback =
     Future<void> Function(AudioServiceShuffleMode mode);
 typedef PlayerVivoLoopModeCallback = Future<void> Function(int mode);
+
+const playerNotificationCycleModeAction =
+    'com.cyshine.music.zero.action.CYCLE_PLAYBACK_MODE';
+const playerNotificationCloseAction = 'com.cyshine.music.zero.action.CLOSE';
+const _appExitChannel = MethodChannel('cy_shine_music/app_exit');
+const _audioServiceHandlerChannel = MethodChannel(
+  'com.ryanheise.audio_service.handler.methods',
+);
 
 const playerAudioServiceConfig = AudioServiceConfig(
   androidNotificationChannelId: 'com.cyshine.music.channel.audio_playback',
@@ -173,6 +181,7 @@ class PlayerAudioHandler extends BaseAudioHandler with SeekHandler {
   PlayerRepeatModeCallback? _onRepeatMode;
   PlayerShuffleModeCallback? _onShuffleMode;
   PlayerVivoLoopModeCallback? _onVivoLoopMode;
+  PlayerTransportCallback? _onCyclePlaybackMode;
   int? _queueIndex;
   AudioServiceRepeatMode _repeatMode = AudioServiceRepeatMode.all;
   AudioServiceShuffleMode _shuffleMode = AudioServiceShuffleMode.none;
@@ -316,6 +325,7 @@ class PlayerAudioHandler extends BaseAudioHandler with SeekHandler {
     required PlayerRepeatModeCallback onRepeatMode,
     required PlayerShuffleModeCallback onShuffleMode,
     PlayerVivoLoopModeCallback? onVivoLoopMode,
+    PlayerTransportCallback? onCyclePlaybackMode,
   }) {
     _callbackOwner = owner;
     _onPrevious = onPrevious;
@@ -324,6 +334,7 @@ class PlayerAudioHandler extends BaseAudioHandler with SeekHandler {
     _onRepeatMode = onRepeatMode;
     _onShuffleMode = onShuffleMode;
     _onVivoLoopMode = onVivoLoopMode;
+    _onCyclePlaybackMode = onCyclePlaybackMode;
     _broadcastState(_player.snapshot);
   }
 
@@ -336,6 +347,7 @@ class PlayerAudioHandler extends BaseAudioHandler with SeekHandler {
     _onRepeatMode = null;
     _onShuffleMode = null;
     _onVivoLoopMode = null;
+    _onCyclePlaybackMode = null;
   }
 
   Future<void> beginTrackTransition({
@@ -509,6 +521,18 @@ class PlayerAudioHandler extends BaseAudioHandler with SeekHandler {
             item.copyWith(duration: resolvedDuration),
           );
     _publishMediaItem(resolved);
+  }
+
+  Future<void> setStatusBarLyric(String text) async {
+    if (!Platform.isAndroid) return;
+    try {
+      await _audioServiceHandlerChannel.invokeMethod<void>(
+        'setStatusBarLyric',
+        {'text': text},
+      );
+    } catch (error) {
+      unawaited(AppLogger.write('status-bar-lyric', 'update failed: $error'));
+    }
   }
 
   MediaItem _withVivoPlaybackMode(MediaItem item) {
@@ -749,6 +773,17 @@ class PlayerAudioHandler extends BaseAudioHandler with SeekHandler {
     String name, [
     Map<String, dynamic>? extras,
   ]) async {
+    if (name == playerNotificationCycleModeAction) {
+      await _onCyclePlaybackMode?.call();
+      return null;
+    }
+    if (name == playerNotificationCloseAction) {
+      _logTransport('notification_close');
+      await stop();
+      // The user explicitly asked for a full exit, not pause-and-dismiss.
+      await _appExitChannel.invokeMethod<void>('exitApp');
+      return null;
+    }
     if (name != VivoMusicMetadata.playModeAction) {
       return super.customAction(name, extras);
     }
@@ -874,16 +909,37 @@ class PlayerAudioHandler extends BaseAudioHandler with SeekHandler {
 
   PlaybackState _transformEvent(BassPlaybackSnapshot event) {
     final hasItem = _currentMediaItem != null;
+    final mode = _shuffleMode != AudioServiceShuffleMode.none
+        ? PlayerPlaybackMode.shuffle
+        : _repeatMode == AudioServiceRepeatMode.one
+        ? PlayerPlaybackMode.repeatOne
+        : PlayerPlaybackMode.sequence;
+    final modeIcon = switch (mode) {
+      PlayerPlaybackMode.sequence => 'drawable/ic_notification_mode_sequence',
+      PlayerPlaybackMode.shuffle => 'drawable/ic_notification_mode_shuffle',
+      PlayerPlaybackMode.repeatOne =>
+        'drawable/ic_notification_mode_repeat_one',
+    };
     final controls = hasItem
         ? <MediaControl>[
+            MediaControl.custom(
+              androidIcon: modeIcon,
+              label: mode.label,
+              name: playerNotificationCycleModeAction,
+            ),
             MediaControl.skipToPrevious,
             if (playing) MediaControl.pause else MediaControl.play,
             MediaControl.skipToNext,
+            MediaControl.custom(
+              androidIcon: 'drawable/ic_notification_close',
+              label: '关闭',
+              name: playerNotificationCloseAction,
+            ),
           ]
         : const <MediaControl>[];
     return PlaybackState(
       controls: controls,
-      androidCompactActionIndices: hasItem ? const [0, 1, 2] : null,
+      androidCompactActionIndices: hasItem ? const [1, 2, 3] : null,
       systemActions: hasItem
           ? const {
               MediaAction.seek,

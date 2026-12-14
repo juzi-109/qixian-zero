@@ -14,6 +14,8 @@ import '../../core/ui/app_toast.dart';
 import '../discovery/discovery_content.dart';
 import '../music_sources/music_source_action_guard.dart';
 import '../player/player_controller.dart';
+import '../shell/shell_navigation.dart';
+import '../../theme/app_motion.dart';
 import '../playlists/playlist_models.dart';
 import '../playlists/widgets/add_music_to_playlist.dart';
 import '../shell/widgets/shell_header.dart';
@@ -40,6 +42,11 @@ class _SearchPageState extends ConsumerState<SearchPage> {
   Object? _tipRequest;
   Iterable<Widget> _lastSuggestionWidgets = const <Widget>[];
   AppToastHandle? _searchErrorToast;
+  double _categoryDragDistance = 0;
+  // 分类切换的进入方向：1 下一类（新内容从右滑入），-1 上一类（从左滑入）。
+  // 供 TrackChangeSwitcher 用，让切分类有过渡感而不是瞬间闪现。
+  Offset _categoryEnterOffset = const Offset(0.16, 0);
+  SearchCategory? _lastBuiltCategory;
 
   @override
   void initState() {
@@ -47,8 +54,19 @@ class _SearchPageState extends ConsumerState<SearchPage> {
     _controller = material.SearchController();
     // Loading replaces the list. Each new result starts at the top instead of
     // restoring the previous list's PageStorage offset when it reattaches.
-    _resultsScrollController = ScrollController(keepScrollOffset: false);
+    _resultsScrollController = ScrollController(keepScrollOffset: false)
+      ..addListener(_onResultsScroll);
     _controller.text = ref.read(searchControllerProvider).keyword;
+    final launchRequest = ref.read(searchLaunchRequestProvider);
+    if (launchRequest > 0) _openRequestedSearch(launchRequest);
+  }
+
+  void _openRequestedSearch(int request) {
+    if (request == 0) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_controller.isAttached) return;
+      _controller.openView();
+    });
   }
 
   @override
@@ -56,7 +74,9 @@ class _SearchPageState extends ConsumerState<SearchPage> {
     _tipRequest = null;
     _dismissSearchErrorToast();
     _controller.dispose();
-    _resultsScrollController.dispose();
+    _resultsScrollController
+      ..removeListener(_onResultsScroll)
+      ..dispose();
     super.dispose();
   }
 
@@ -125,7 +145,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
     DebugPaintGuard.disableNow();
     final query = (keyword ?? _controller.text).trim();
     if (query.isEmpty) {
-      showAppToast(context, '请输入歌曲、艺人、歌单或专辑', type: AppToastType.warning);
+      showAppToast(context, '请输入歌曲、歌手、歌单或专辑', type: AppToastType.warning);
       return;
     }
     _controller.text = query;
@@ -164,7 +184,11 @@ class _SearchPageState extends ConsumerState<SearchPage> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen<int>(searchLaunchRequestProvider, (_, request) {
+      _openRequestedSearch(request);
+    });
     final state = ref.watch(searchControllerProvider);
+    _syncCategoryDirection(state.category);
     final platformButtonOnLeft = ref.watch(
       settingsProvider.select((settings) => settings.platformButtonOnLeft),
     );
@@ -228,12 +252,52 @@ class _SearchPageState extends ConsumerState<SearchPage> {
               const SearchCategoryTabs(),
               const SizedBox(height: 4),
               Expanded(
-                child: CatalogResults(
-                  state: state,
-                  scrollController: _resultsScrollController,
-                  onDownload: _openPicker,
-                  onPlay: _play,
-                  onAddToPlaylist: _selectPlaylistForMusic,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onHorizontalDragStart: (_) => _categoryDragDistance = 0,
+                  onHorizontalDragUpdate: (details) =>
+                      _categoryDragDistance += details.primaryDelta ?? 0,
+                  onHorizontalDragEnd: (details) {
+                    final signedDistance = _categoryDragDistance;
+                    final distance = signedDistance.abs();
+                    final primaryVelocity = details.primaryVelocity ?? 0;
+                    final velocity = primaryVelocity.abs();
+                    _categoryDragDistance = 0;
+                    if (distance < 42 && velocity < 420) return;
+                    final direction = velocity > 0
+                        ? (primaryVelocity < 0 ? 1 : -1)
+                        : (signedDistance < 0 ? 1 : -1);
+                    _switchCategory(direction);
+                  },
+                  // Only the incoming page animates; the outgoing one is
+                  // dropped immediately. Two overlapping CatalogResults would
+                  // attach the shared ScrollController twice and crash, so we
+                  // deliberately avoid a stacked two-child switcher here.
+                  child: AnimatedSwitcher(
+                    duration: MediaQuery.disableAnimationsOf(context)
+                        ? Duration.zero
+                        : AppMotion.medium,
+                    switchInCurve: AppMotion.emphasizedDecelerate,
+                    layoutBuilder: (currentChild, _) =>
+                        currentChild ?? const SizedBox.shrink(),
+                    transitionBuilder: (child, animation) => SlideTransition(
+                      position: Tween<Offset>(
+                        begin: _categoryEnterOffset,
+                        end: Offset.zero,
+                      ).animate(animation),
+                      child: FadeTransition(opacity: animation, child: child),
+                    ),
+                    child: CatalogResults(
+                      key: ValueKey(
+                        '${state.category.name}:${state.keyword}:${state.source.code}',
+                      ),
+                      state: state,
+                      scrollController: _resultsScrollController,
+                      onDownload: _openPicker,
+                      onPlay: _play,
+                      onAddToPlaylist: _selectPlaylistForMusic,
+                    ),
+                  ),
                 ),
               ),
             ] else
@@ -242,6 +306,40 @@ class _SearchPageState extends ConsumerState<SearchPage> {
         ),
       ),
     );
+  }
+
+  void _onResultsScroll() {
+    if (!_resultsScrollController.hasClients) return;
+    if (_resultsScrollController.position.extentAfter > 600) return;
+    final state = ref.read(searchControllerProvider);
+    if (state.category != SearchCategory.all) {
+      unawaited(ref.read(searchControllerProvider.notifier).loadMore());
+    }
+  }
+
+  void _switchCategory(int direction) {
+    final current = ref.read(searchControllerProvider).category;
+    final categories = SearchCategory.values;
+    final index = (categories.indexOf(current) + direction) % categories.length;
+    ref.read(searchControllerProvider.notifier).setCategory(categories[index]);
+  }
+
+  /// 依据本次 build 的分类相对上次的变化推断进入方向，手势和点 tab 都覆盖。
+  void _syncCategoryDirection(SearchCategory current) {
+    final previous = _lastBuiltCategory;
+    if (previous == null || previous == current) {
+      _lastBuiltCategory = current;
+      return;
+    }
+    final categories = SearchCategory.values;
+    final from = categories.indexOf(previous);
+    final to = categories.indexOf(current);
+    final forward = (to - from + categories.length) % categories.length;
+    _categoryEnterOffset = Offset(
+      (forward <= categories.length ~/ 2 ? 1 : -1) * 0.16,
+      0,
+    );
+    _lastBuiltCategory = current;
   }
 
   Future<void> _openPicker(MusicInfo music) async {
@@ -263,6 +361,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
       music,
     ).toQueueEntry(playlistId: 'search');
     if (entry == null) return;
+    openPlayer(context, returnLocation: '/');
     final player = ref.read(playerControllerProvider.notifier);
     if (!replaceQueue) {
       await player.playSingleQueueEntry(entry);
@@ -313,7 +412,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
       }
       final next = SearchToolbarState(
         visible:
-            state.category != SearchCategory.all &&
+            state.category == SearchCategory.all &&
             (hasResults || state.page > 1),
         page: state.page,
         loading: state.loading,
@@ -356,14 +455,22 @@ class _SearchPageState extends ConsumerState<SearchPage> {
 
   void _handleSearchStateChanged(SearchState? previous, SearchState next) {
     if (!mounted) return;
-    if (previous != null &&
-        (previous.category != next.category ||
-            previous.source != next.source ||
-            previous.keyword != next.keyword ||
-            previous.page != next.page ||
-            (next.response != null &&
-                !identical(previous.response, next.response)))) {
-      _resetResultsScroll();
+    if (previous != null) {
+      final queryChanged =
+          previous.category != next.category ||
+          previous.source != next.source ||
+          previous.keyword != next.keyword;
+      // A page append must never reset the scroll position. It is in flight
+      // while loadingMore is true, and completes with an incremented
+      // appendCount. Guessing from page/response treated a merged response as
+      // a fresh search and jumped the user back to the top.
+      final appendInProgress =
+          next.loadingMore ||
+          next.appendCount > previous.appendCount ||
+          previous.loadingMore;
+      if (queryChanged || !appendInProgress && previous.page != next.page) {
+        _resetResultsScroll();
+      }
     }
     if (next.error != null && next.error != previous?.error) {
       _dismissSearchErrorToast();

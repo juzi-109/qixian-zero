@@ -25,6 +25,7 @@ import 'shell_route_utils.dart';
 import 'shell_toolbar_visibility.dart';
 import 'tab_location_memory.dart';
 import 'widgets/discovery_category_fab.dart';
+import 'widgets/bottom_toolbar.dart';
 import 'widgets/dual_capsule_bottom_navigation.dart';
 import 'widgets/native_bottom_navigation.dart';
 import 'widgets/player_surface_clipper.dart';
@@ -76,6 +77,11 @@ class _AppShellState extends ConsumerState<AppShell>
   double _dragStartProgress = 0;
   Timer? _returnToDesktopTimer;
   AppToastHandle? _returnToDesktopToast;
+
+  // Scroll-driven toolbar reveal (restored from v1.0.8): vertical content
+  // scrolling hides the bottom bar / mini capsule, reverse scrolling shows it.
+  bool _toolbarScrollSequenceActive = false;
+  double _lastToolbarScrollDelta = 0;
 
   @override
   void initState() {
@@ -492,6 +498,97 @@ class _AppShellState extends ConsumerState<AppShell>
     });
   }
 
+  /// Scroll notifications from the content area drive the toolbar reveal.
+  /// Restored from v1.0.8 and extended: all three navigation modes hide/show
+  /// their bottom capsule on vertical scroll, not only singleCapsule.
+  bool _handleToolbarScrollNotification(ScrollNotification notification) {
+    // A player pull owns the toolbar reveal while active — scrolling must not
+    // fight it.
+    if (_pullActive || _settleTarget == 0) return false;
+
+    final songsBatchMode =
+        isSongsLibraryLocation(widget.location) &&
+        ref.read(songsToolbarStateProvider).batchMode;
+    final playlistBatchMode =
+        isPlaylistDetailLocation(widget.location) &&
+        ref.read(playlistDetailToolbarStateProvider).batchMode;
+    if (!ref.read(shellToolbarVisibleProvider) ||
+        songsBatchMode ||
+        playlistBatchMode) {
+      _toolbarScrollSequenceActive = false;
+      _lastToolbarScrollDelta = 0;
+      _toolbarRevealController.stop(canceled: false);
+      return false;
+    }
+
+    // Nested vertical lists live inside horizontal pagers (discovery source
+    // pager, search category area). Only accept the outermost vertical list to
+    // avoid inner lists toggling the bar.
+    final maxScrollDepth =
+        widget.location == '/' &&
+            !ref.read(searchControllerProvider).isSearchActive
+        ? 1
+        : 0;
+    if (widget.location == '/player' ||
+        notification.depth > maxScrollDepth ||
+        notification.metrics.axis != Axis.vertical) {
+      return false;
+    }
+
+    if (notification is ScrollStartNotification &&
+        notification.dragDetails != null) {
+      _toolbarScrollSequenceActive = true;
+      _lastToolbarScrollDelta = 0;
+      _toolbarRevealController.stop(canceled: false);
+      return false;
+    }
+    if (notification is ScrollUpdateNotification &&
+        notification.dragDetails != null) {
+      _toolbarScrollSequenceActive = true;
+      _applyToolbarScrollDelta(notification.scrollDelta ?? 0);
+      return false;
+    }
+    if (notification is OverscrollNotification &&
+        notification.dragDetails != null) {
+      _toolbarScrollSequenceActive = true;
+      _applyToolbarScrollDelta(notification.overscroll);
+      return false;
+    }
+    if (notification is ScrollEndNotification) {
+      _finishToolbarScrollSequence();
+    }
+    return false;
+  }
+
+  void _finishToolbarScrollSequence() {
+    if (!_toolbarScrollSequenceActive) return;
+    _toolbarScrollSequenceActive = false;
+    _settleToolbarAfterScroll();
+  }
+
+  void _applyToolbarScrollDelta(double delta) {
+    if (delta.abs() < toolbarScrollDeltaEpsilon) return;
+    _lastToolbarScrollDelta = delta;
+    _toolbarRevealController.stop(canceled: false);
+    _toolbarRevealController.value =
+        (_toolbarRevealController.value - delta / toolbarDefaultTravelExtent)
+            .clamp(0.0, 1.0)
+            .toDouble();
+  }
+
+  void _settleToolbarAfterScroll() {
+    final reveal = _toolbarRevealController.value;
+    final target = switch (_lastToolbarScrollDelta) {
+      > toolbarScrollDeltaEpsilon =>
+        reveal <= toolbarHideDirectionThreshold ? 0.0 : 1.0,
+      < -toolbarScrollDeltaEpsilon =>
+        reveal >= toolbarShowDirectionThreshold ? 1.0 : 0.0,
+      _ => reveal >= 0.5 ? 1.0 : 0.0,
+    };
+    _lastToolbarScrollDelta = 0;
+    _animateToolbarTo(target);
+  }
+
   void _animateToolbarTo(double target) {
     if (_pullActive) return;
     if ((_toolbarRevealController.value - target).abs() < 0.001) {
@@ -617,10 +714,12 @@ class _AppShellState extends ConsumerState<AppShell>
             navigationMode: navigationMode,
             extent: switch (navigationMode) {
               AppNavigationMode.native => nativeBottomExtent,
+              AppNavigationMode.singleCapsule => 0.0,
               AppNavigationMode.floatingCapsule => dualBottomExtent,
             },
             floatingExtent: switch (navigationMode) {
               AppNavigationMode.native => nativeFloatingExtent,
+              AppNavigationMode.singleCapsule => 0.0,
               AppNavigationMode.floatingCapsule => dualBottomExtent,
             },
             child: Scaffold(
@@ -641,7 +740,18 @@ class _AppShellState extends ConsumerState<AppShell>
                       // Keep the outer navigator mounted across tab changes;
                       // its StatefulShellRoute owns the retained branch stacks.
                       child: RepaintBoundary(
-                        child: ClipRect(child: widget.child),
+                        child: ClipRect(
+                          child: Listener(
+                            behavior: HitTestBehavior.translucent,
+                            onPointerUp: (_) => _finishToolbarScrollSequence(),
+                            onPointerCancel: (_) =>
+                                _finishToolbarScrollSequence(),
+                            child: NotificationListener<ScrollNotification>(
+                              onNotification: _handleToolbarScrollNotification,
+                              child: widget.child,
+                            ),
+                          ),
+                        ),
                       ),
                     ),
                   ),
@@ -676,6 +786,12 @@ class _AppShellState extends ConsumerState<AppShell>
                         );
                       },
                       child: switch (navigationMode) {
+                        AppNavigationMode.singleCapsule => BottomToolbar(
+                          location: contentLocation,
+                          routeLocation: contentRoute,
+                          reveal: _toolbarRevealController,
+                          travelExtent: toolbarDefaultTravelExtent,
+                        ),
                         AppNavigationMode.floatingCapsule =>
                           FloatingCapsuleBottomNavigation(
                             location: contentLocation,

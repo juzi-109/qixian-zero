@@ -52,7 +52,7 @@ class VivoQueueBrowser {
         MediaItem(
           id: emptyItemId,
           title: '暂无播放队列',
-          artist: '请先在栖弦播放歌曲',
+          artist: '请先在栖弦·zero播放歌曲',
           extras: {
             VivoMusicMetadata.pageKey: 1,
             VivoMusicMetadata.hasMoreKey: false,

@@ -29,6 +29,7 @@ import '../shell/shell_toolbar_visibility.dart';
 import '../shell/shell_bottom_area.dart';
 import '../shell/widgets/scrolling_page_header.dart';
 import 'local_song_scan_cache.dart';
+import '../shell/shell_navigation.dart';
 import 'scanned_song_file.dart';
 import 'song_search.dart';
 import 'songs_toolbar_state.dart';
@@ -376,6 +377,10 @@ class _SongsPageState extends ConsumerState<SongsPage> {
       _searchFocusNode.unfocus();
       _restoreToolbarAfterSearchFocus();
     }
+    openPlayer(
+      context,
+      returnLocation: _searchMode ? '/songs/search' : '/songs',
+    );
     final player = ref.read(playerControllerProvider.notifier);
     if (!replaceQueue) {
       await player.playSingleQueueEntry(entry);

@@ -72,7 +72,7 @@ class _NativeSearchFieldState extends State<NativeSearchField> {
       // A null leading restores SearchAnchor's default back button.
       viewLeading: const SizedBox.shrink(),
       viewOnSubmitted: widget.onSubmitted,
-      viewHintText: '搜索歌曲、艺人、歌单、专辑',
+      viewHintText: '搜索歌曲、歌手、歌单、专辑',
       viewBackgroundColor: scheme.surface,
       viewElevation: 0,
       viewShape: RoundedRectangleBorder(
@@ -101,7 +101,7 @@ class _NativeSearchFieldState extends State<NativeSearchField> {
           focusNode: _barFocusNode,
           readOnly: true,
           onTap: searchController.openView,
-          hintText: '搜索歌曲、艺人、歌单、专辑',
+          hintText: '搜索歌曲、歌手、歌单、专辑',
           leading: Icon(
             Icons.search_rounded,
             color: scheme.onSurfaceVariant,

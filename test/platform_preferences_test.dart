@@ -45,7 +45,6 @@ void main() {
       expect(container.read(discoverySourcesProvider).first, MusicSource.kg);
       expect(container.read(selectedDiscoverySourceProvider), MusicSource.tx);
       await settings.setPlatformButtonOnLeft(true);
-      await settings.setSkipStartupScreen(true);
       expect(container.read(selectedDiscoverySourceProvider), MusicSource.tx);
       final restored = createContainer(prefs);
       expect(restored.read(selectedDiscoverySourceProvider), MusicSource.tx);

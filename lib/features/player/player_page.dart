@@ -7,10 +7,12 @@ import '../../core/storage/settings_store.dart';
 import '../../theme/app_motion.dart';
 import '../shell/player_transition.dart';
 import 'player_controller.dart';
+import 'player_launch_request.dart';
 import 'widgets/album_cluster.dart';
 import 'widgets/immersive_background.dart';
 import 'widgets/immersive_album_art.dart';
 import 'widgets/lyrics_panel.dart';
+import 'widgets/playback_queue_sheet.dart';
 import 'widgets/player_layout.dart';
 import 'widgets/top_chrome_row.dart';
 import 'widgets/transport_bar.dart';
@@ -45,8 +47,52 @@ class PlayerPage extends ConsumerStatefulWidget {
 }
 
 class _PlayerPageState extends ConsumerState<PlayerPage> {
+  final _bodyKey = GlobalKey<_NowPlayingBodyState>();
+  int? _handledLaunchToken;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final request = ref.read(playerLaunchRequestProvider);
+      if (request != null) _handleLaunchRequest(request);
+    });
+  }
+
+  void _handleLaunchRequest(PlayerLaunchRequest request) {
+    if (_handledLaunchToken == request.token) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !widget.active) return;
+      final applied = _bodyKey.currentState?.showLogicalPage(
+        switch (request.page) {
+          PlayerLaunchPage.queue => 0,
+          PlayerLaunchPage.cover => 1,
+          PlayerLaunchPage.lyrics => 2,
+        },
+      );
+      if (applied == true) _handledLaunchToken = request.token;
+    });
+  }
+
+  @override
+  void didUpdateWidget(covariant PlayerPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!oldWidget.active && widget.active) {
+      final request = ref.read(playerLaunchRequestProvider);
+      if (request != null) _handleLaunchRequest(request);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    ref.listen<PlayerLaunchRequest?>((playerLaunchRequestProvider), (
+      _,
+      request,
+    ) {
+      if (request == null) return;
+      _handleLaunchRequest(request);
+    });
     // Watch only what decides the page skeleton. `position` ticks every few
     // frames while playing; keeping it out of this watch stops the cover,
     // title and background from rebuilding on every tick.
@@ -86,7 +132,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
           Expanded(
             child: showEmpty
                 ? const _EmptyPlayer()
-                : _NowPlayingBody(immersive: immersive),
+                : _NowPlayingBody(key: _bodyKey, immersive: immersive),
           ),
         ],
       ),
@@ -142,7 +188,7 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
 }
 
 class _NowPlayingBody extends ConsumerStatefulWidget {
-  const _NowPlayingBody({required this.immersive});
+  const _NowPlayingBody({super.key, required this.immersive});
 
   final bool immersive;
 
@@ -151,7 +197,18 @@ class _NowPlayingBody extends ConsumerStatefulWidget {
 }
 
 class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody> {
+  // Virtual loop: a large run of physical pages mapped via `index % 3`, with
+  // the starting page in the middle. The user can never swipe to an edge in
+  // normal use, so no jumpToPage is ever needed — every switch is a plain,
+  // finger-following scroll. The old 5-page design jumped between duplicate
+  // edge pages after every two swipes, which read as a visible "flash".
+  // Logical order left→right: 0 = queue, 1 = album, 2 = lyrics.
+  static const int _loopLogicalPages = 3;
+  static const int _loopTotalPages = 3003; // 1001 cycles × 3
+  static const int _loopStartPage = 1501; // 1501 % 3 == 1 → album
+
   late final PageController _pageController;
+  int _queueAutoLocateToken = 0;
   int? _compactPagerPointer;
   Offset _compactPagerPointerDelta = Offset.zero;
   bool _compactPagerHorizontalDrag = false;
@@ -163,7 +220,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody> {
   @override
   void initState() {
     super.initState();
-    _pageController = PageController();
+    _pageController = PageController(initialPage: _loopStartPage);
   }
 
   @override
@@ -172,14 +229,41 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody> {
     super.dispose();
   }
 
+  bool showLogicalPage(int logicalPage) {
+    if (!_pageController.hasClients) return false;
+    final targetPage = logicalPage.clamp(0, 2);
+    if (targetPage == 0) {
+      setState(() => _queueAutoLocateToken++);
+    }
+    final current = _pageController.page?.round() ?? _loopStartPage;
+    final cycle = current ~/ _loopLogicalPages;
+    var target = cycle * _loopLogicalPages + targetPage;
+    if ((target - current).abs() > 1) {
+      target = current + (targetPage - current % _loopLogicalPages);
+    }
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _pageController.jumpToPage(target);
+      return true;
+    }
+    _pageController.animateToPage(
+      target,
+      duration: AppMotion.long,
+      curve: AppMotion.emphasized,
+    );
+    return true;
+  }
+
   void _openLyricsPage() {
     if (!_pageController.hasClients) return;
+    // The cover is logical page 1; lyrics is the next page to the right.
+    final current = _pageController.page?.round() ?? _loopStartPage;
+    final target = current + 1;
     if (MediaQuery.disableAnimationsOf(context)) {
-      _pageController.jumpToPage(1);
+      _pageController.jumpToPage(target);
       return;
     }
     _pageController.animateToPage(
-      1,
+      target,
       duration: AppMotion.long,
       curve: AppMotion.emphasized,
     );
@@ -326,36 +410,73 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody> {
                 onPointerCancel: _handleCompactPagerPointerEnd,
                 child: NotificationListener<ScrollNotification>(
                   onNotification: _handleCompactPagerScroll,
-                  child: PageView(
+                  child: PageView.builder(
                     key: const ValueKey('player-compact-pager'),
                     controller: _pageController,
                     clipBehavior: Clip.hardEdge,
-                    children: [
-                      ClipRect(
-                        key: const ValueKey('player-compact-album-clip'),
-                        clipBehavior: Clip.hardEdge,
-                        child: Padding(
-                          padding: EdgeInsets.symmetric(
-                            horizontal: widget.immersive
-                                ? 0
-                                : playerContentInset,
-                          ),
-                          child: AlbumPage(
-                            onOpenLyrics: _openLyricsPage,
-                            immersive: widget.immersive,
-                          ),
-                        ),
-                      ),
-                      ClipRect(
-                        key: const ValueKey('player-compact-lyrics-clip'),
-                        clipBehavior: Clip.hardEdge,
-                        child: LyricsPanel(
-                          edgeFadeEnabled: !_compactPagerMoving,
-                          horizontalPadding:
-                              contentInset + playerProgressTrackInset,
-                        ),
-                      ),
-                    ],
+                    itemCount: _loopTotalPages,
+                    // Virtual loop: map physical page → one of the three
+                    // logical pages. No onPageChanged / jumpToPage — swiping
+                    // is always a normal, continuous, finger-following scroll.
+                    itemBuilder: (context, index) {
+                      switch (index % _loopLogicalPages) {
+                        case 0:
+                          // Queue (left of the cover).
+                          return Padding(
+                            key: ValueKey('player-loop-queue-$index'),
+                            padding: EdgeInsets.symmetric(
+                              horizontal: widget.immersive ? 0 : contentInset,
+                            ),
+                            // The queue page's bottom pill lines up with the
+                            // lyrics translation toggle: the outer padding
+                            // supplies contentInset, the page adds the track
+                            // inset (or both when immersive has no outer pad).
+                            child: PlaybackQueuePage(
+                              horizontalPadding: widget.immersive
+                                  ? contentInset + playerProgressTrackInset
+                                  : playerProgressTrackInset,
+                              autoLocateToken: _queueAutoLocateToken,
+                              onAutoLocateConsumed: (token) {
+                                if (mounted && token == _queueAutoLocateToken) {
+                                  setState(() => _queueAutoLocateToken = 0);
+                                }
+                              },
+                            ),
+                          );
+                        case 2:
+                          // Lyrics (right of the cover).
+                          return ClipRect(
+                            key: ValueKey('player-loop-lyrics-$index'),
+                            clipBehavior: Clip.hardEdge,
+                            child: LyricsPanel(
+                              edgeFadeEnabled: !_compactPagerMoving,
+                              horizontalPadding:
+                                  contentInset + playerProgressTrackInset,
+                            ),
+                          );
+                        case 1:
+                        default:
+                          // Cover.
+                          return ClipRect(
+                            key: ValueKey('player-compact-album-clip-$index'),
+                            clipBehavior: Clip.hardEdge,
+                            child: Padding(
+                              padding: EdgeInsets.symmetric(
+                                horizontal: widget.immersive
+                                    ? 0
+                                    : playerContentInset,
+                              ),
+                              child: AlbumPage(
+                                onOpenLyrics: _openLyricsPage,
+                                immersive: widget.immersive,
+                                cornerPadding: widget.immersive
+                                    ? contentInset + playerProgressTrackInset
+                                    : playerProgressTrackInset,
+                              ),
+                            ),
+                          );
+                      }
+                    },
                   ),
                 ),
               ),

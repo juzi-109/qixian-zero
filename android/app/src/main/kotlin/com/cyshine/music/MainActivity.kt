@@ -2,6 +2,7 @@ package com.cyshine.music
 
 import android.app.ActivityManager
 import android.app.ApplicationExitInfo
+import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.hardware.display.DisplayManager
@@ -14,6 +15,7 @@ import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import android.os.Process
 import android.os.storage.StorageManager
 import android.os.storage.StorageVolume
 import android.provider.OpenableColumns
@@ -256,6 +258,26 @@ class MainActivity : AudioServiceActivity() {
                     "write" -> writeAudioTags(call.arguments as? Map<*, *>, result)
                     else -> result.notImplemented()
                 }
+            }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "cy_shine_music/app_exit")
+            .setMethodCallHandler { call, result ->
+                if (call.method != "exitApp") {
+                    result.notImplemented()
+                    return@setMethodCallHandler
+                }
+                result.success(null)
+                try {
+                    Class.forName("com.ryanheise.audioservice.AudioService")
+                        .getMethod("terminateApp", Context::class.java)
+                        .invoke(null, applicationContext)
+                } catch (_: Throwable) {
+                    // Task removal above still leaves no visible UI; ensure the
+                    // process does not linger if the optional service is absent.
+                }
+                finishAndRemoveTask()
+                Handler(Looper.getMainLooper()).postDelayed({
+                    Process.killProcess(Process.myPid())
+                }, 200)
             }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, appTaskChannel)
             .setMethodCallHandler { call, result ->

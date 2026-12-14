@@ -37,6 +37,7 @@ import 'widgets/playlist_detail_placeholders.dart';
 import 'widgets/immersive_playlist_chrome.dart';
 import 'widgets/expanding_header_search.dart';
 import 'widgets/playlist_track_tile.dart';
+import '../shell/shell_navigation.dart';
 import 'widgets/playlist_wide_layout.dart';
 
 class PlaylistDetailPage extends ConsumerStatefulWidget {
@@ -930,6 +931,7 @@ class _PlaylistDetailPageState extends ConsumerState<PlaylistDetailPage> {
       first,
     );
     if (!available || !mounted) return;
+    openPlayer(context, returnLocation: '/songs');
     await ref
         .read(playerControllerProvider.notifier)
         .playFromPlaylistQueue(first, queue, playlistId: widget.playlistId);
@@ -991,6 +993,7 @@ class _PlaylistDetailPageState extends ConsumerState<PlaylistDetailPage> {
       _batchMode = false;
     });
     _restoreToolbarAfterSearchFocus();
+    openPlayer(context, returnLocation: '/songs');
     await ref
         .read(playerControllerProvider.notifier)
         .playFromPlaylistQueue(
@@ -1057,6 +1060,7 @@ class _PlaylistDetailPageState extends ConsumerState<PlaylistDetailPage> {
     ref
         .read(playerControllerProvider.notifier)
         .setPlaybackMode(PlayerPlaybackMode.shuffle);
+    openPlayer(context, returnLocation: '/songs');
     unawaited(
       ref
           .read(playerControllerProvider.notifier)
@@ -1084,6 +1088,7 @@ class _PlaylistDetailPageState extends ConsumerState<PlaylistDetailPage> {
       entry,
     );
     if (!available || !context.mounted) return;
+    openPlayer(context, returnLocation: '/songs');
     final player = ref.read(playerControllerProvider.notifier);
     if (!replaceQueue) {
       await player.playSingleQueueEntry(entry);

@@ -346,6 +346,7 @@ class _TestSearchController extends SearchController {
     required String keyword,
     MusicSource? source,
     int page = 1,
+    bool append = false,
   }) async {
     state = _stateForPage(
       keyword: keyword,

@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -12,19 +14,103 @@ import 'discovery_browse_cache.dart';
 import 'discovery_controller.dart';
 import 'widgets/discovery_helpers.dart';
 import 'widgets/discovery_placeholders.dart';
-import 'widgets/discovery_source_transition.dart';
+import 'widgets/discovery_source_selector.dart';
 import 'widgets/leaderboard_spotlight.dart';
 import 'widgets/masonry_playlist_grid.dart';
 
-class DiscoveryContent extends ConsumerWidget {
+class DiscoveryContent extends ConsumerStatefulWidget {
   const DiscoveryContent({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final source = ref.watch(selectedDiscoverySourceProvider);
-    return DiscoverySourceTransition(
-      source: source,
-      child: _DiscoverySourcePage(key: ValueKey(source), source: source),
+  ConsumerState<DiscoveryContent> createState() => _DiscoveryContentState();
+}
+
+class _DiscoveryContentState extends ConsumerState<DiscoveryContent> {
+  late final PageController _pageController;
+  int _page = 0;
+
+  // True while a programmatic animateToPage (e.g. a capsule tap) is running,
+  // so the intermediate pages it scrolls past don't feed back into the
+  // selected-source provider and make the capsule indicator flicker.
+  bool _syncingFromController = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final sources = ref.read(discoverySourcesProvider);
+    final selected = ref.read(selectedDiscoverySourceProvider);
+    _page = math.max(0, sources.indexOf(selected));
+    _pageController = PageController(initialPage: _page);
+  }
+
+  @override
+  void dispose() {
+    _pageController.dispose();
+    super.dispose();
+  }
+
+  // Swiping the pager selects the platform it lands on. Updates that come from
+  // a programmatic move are ignored here (see _syncingFromController).
+  void _handlePageChanged(int index, List<MusicSource> sources) {
+    if (_syncingFromController || index < 0 || index >= sources.length) return;
+    _page = index;
+    ref.read(selectedDiscoverySourceProvider.notifier).state = sources[index];
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final sources = ref.watch(discoverySourcesProvider);
+
+    // External switch (capsule tap): animate the pager to that platform. A
+    // swipe-driven change already set _page to the target, so it is skipped
+    // here and never fights the in-progress drag.
+    ref.listen<MusicSource>(selectedDiscoverySourceProvider, (previous, next) {
+      if (next == previous) return;
+      final index = sources.indexOf(next);
+      if (index < 0 || index == _page || !_pageController.hasClients) return;
+      _page = index;
+      if (MediaQuery.disableAnimationsOf(context)) {
+        _pageController.jumpToPage(index);
+        return;
+      }
+      _syncingFromController = true;
+      _pageController
+          .animateToPage(
+            index,
+            duration: AppMotion.medium,
+            curve: AppMotion.emphasized,
+          )
+          .whenComplete(() => _syncingFromController = false);
+    });
+
+    return Column(
+      children: [
+        DiscoverySourceSelector(sources: sources),
+        const SizedBox(height: 6),
+        Expanded(
+          // Real, finger-following horizontal paging like the original 1.0.8
+          // and like the player's three-page loop — you can see the next
+          // platform slide in while dragging. Vertical scrolling still wins
+          // because it is a different axis; the leaderboard's inner horizontal
+          // list stays the innermost scrollable, so it keeps its own swipes.
+          child: PageView.builder(
+            key: const ValueKey('discovery-source-pager'),
+            controller: _pageController,
+            // Default PageScrollPhysics (Clamping on Android): snaps cleanly
+            // with no edge rubber-band, so a fast diagonal swipe no longer
+            // has a bouncing overscroll stealing the vertical gesture.
+            itemCount: sources.length,
+            onPageChanged: (index) => _handlePageChanged(index, sources),
+            itemBuilder: (context, index) => RepaintBoundary(
+              key: ValueKey('discovery-page-${sources[index].code}'),
+              child: _DiscoverySourcePage(
+                key: ValueKey(sources[index]),
+                source: sources[index],
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }
@@ -347,7 +433,9 @@ class _DiscoveryListState extends State<_DiscoveryList> {
                   child: Center(
                     child: ConstrainedBox(
                       constraints: constraints,
-                      child: LeaderboardSpotlight(source: widget.source),
+                      child: RepaintBoundary(
+                        child: LeaderboardSpotlight(source: widget.source),
+                      ),
                     ),
                   ),
                 ),

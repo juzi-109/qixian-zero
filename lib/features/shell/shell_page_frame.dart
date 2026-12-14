@@ -3,8 +3,6 @@ import '../../theme/app_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../core/storage/settings_store.dart';
-import 'shell_bottom_area.dart';
 import 'shell_route_utils.dart';
 import 'widgets/shell_header.dart';
 import 'widgets/scrolling_page_header.dart';
@@ -25,14 +23,14 @@ class ShellPageFrame extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final area = ShellBottomArea.maybeOf(context);
     // Floating controls own their system inset. The page can draw to the
     // screen edge; ShellBottomArea pads scrollables to clear those controls.
-    final bottomPadding = area?.navigationMode == AppNavigationMode.native
-        ? area!.extent > 0
-              ? area.extent - area.floatingExtent
-              : MediaQuery.paddingOf(context).bottom
-        : 0.0;
+    //
+    // The native navigation bar is painted over the page instead of reserving
+    // a blank strip: with a reserved strip the page kept a solid block below
+    // its content, and hiding the bar on scroll left that block behind as a
+    // visible slab. Pages now draw to the bottom edge and their scrollables
+    // reserve the full control height in their trailing padding instead.
     final hidesHeader =
         isDiscoveryLocation(location) ||
         isImmersivePlaylistDetailLocation(location);
@@ -40,22 +38,19 @@ class ShellPageFrame extends ConsumerWidget {
       color: location.startsWith('/settings')
           ? Theme.of(context).colorScheme.appSettingsSurface
           : Colors.transparent,
-      child: Padding(
-        padding: EdgeInsets.only(bottom: bottomPadding),
-        child: hidesHeader
-            ? child
-            : ScrollingPageHeader(
-                key: ValueKey(location),
-                topInset: MediaQuery.viewPaddingOf(context).top + 72,
-                headerBuilder: (context, offset) => ShellHeader(
-                  location: location,
-                  playlistBackLocation: playlistBackLocation,
-                  scrollOffset: offset,
-                  floating: true,
-                ),
-                child: child,
+      child: hidesHeader
+          ? child
+          : ScrollingPageHeader(
+              key: ValueKey(location),
+              topInset: MediaQuery.viewPaddingOf(context).top + 72,
+              headerBuilder: (context, offset) => ShellHeader(
+                location: location,
+                playlistBackLocation: playlistBackLocation,
+                scrollOffset: offset,
+                floating: true,
               ),
-      ),
+              child: child,
+            ),
     );
   }
 }

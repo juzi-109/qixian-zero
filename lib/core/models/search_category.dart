@@ -1,9 +1,9 @@
 enum SearchCategory {
-  all('全部'),
-  artists('艺人'),
   songs('歌曲'),
+  albums('专辑'),
+  artists('歌手'),
   playlists('歌单'),
-  albums('专辑');
+  all('全部');
 
   const SearchCategory(this.label);
   final String label;

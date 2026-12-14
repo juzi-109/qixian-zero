@@ -71,6 +71,7 @@ void main() {
       expect(settings.bluetoothLyricEnabled, isFalse);
       expect(settings.bluetoothFullLyricEnabled, isFalse);
       expect(settings.bluetoothLyricNoticeSeen, isFalse);
+      expect(settings.statusBarLyricEnabled, isTrue);
       expect(settings.useNativeNavigation, isFalse);
       expect(settings.localMusicDir, settings.downloadDir);
       expect(settings.useBuiltInSourceFilePicker, isFalse);
@@ -315,6 +316,19 @@ void main() {
     expect(settings.bluetoothLyricEnabled, isTrue);
     expect(settings.bluetoothFullLyricEnabled, isTrue);
     expect(settings.bluetoothLyricNoticeSeen, isTrue);
+  });
+
+  test('status bar lyric preference persists across restarts', () async {
+    final prefs = await SharedPreferences.getInstance();
+    final container = _settingsContainer(prefs);
+    await container
+        .read(settingsProvider.notifier)
+        .setStatusBarLyricEnabled(false);
+    container.dispose();
+
+    final restored = _settingsContainer(prefs);
+    addTearDown(restored.dispose);
+    expect(restored.read(settingsProvider).statusBarLyricEnabled, isFalse);
   });
 
   test('auto-play-on-startup preference persists across restarts', () async {

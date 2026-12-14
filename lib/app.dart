@@ -22,14 +22,13 @@ import 'core/ui/app_toast.dart';
 import 'core/ui/widgets/prism_environment.dart';
 import 'core/ui/car_display_layout.dart';
 import 'features/downloads/download_history_store.dart';
+import 'features/shell/gesture_launcher_scope.dart';
 import 'core/music_sources/music_source_controller.dart';
 import 'features/music_sources/music_source_update_prompt.dart';
 import 'features/player/player_controller.dart';
 import 'features/playlists/playlist_store.dart';
 import 'features/player/music_home_widget_service.dart';
 import 'features/songs/local_song_scan_cache.dart';
-import 'features/startup/startup_gate.dart';
-import 'features/update/app_update_prompt.dart';
 import 'router.dart';
 import 'theme/app_motion.dart';
 import 'theme/app_theme.dart';
@@ -85,6 +84,7 @@ class _CyShineMusicAppState extends ConsumerState<CyShineMusicApp>
       ref.read(playerControllerProvider.notifier);
       if (Platform.isAndroid) ref.read(musicHomeWidgetSyncProvider);
       unawaited(_initializeLocalLibrary());
+      unawaited(_onStartupReady());
     });
   }
 
@@ -147,14 +147,7 @@ class _CyShineMusicAppState extends ConsumerState<CyShineMusicApp>
       await _openPendingExternalAudio();
       await _openWidgetPlayer();
       if (!mounted || _openedExternalAudio) return;
-      final canCheckForUpdate = await _checkPermission();
-      if (!canCheckForUpdate) return;
-      if (!mounted || !ref.read(settingsProvider).checkForUpdatesOnStartup) {
-        return;
-      }
-      final context = rootNavigatorKey.currentContext;
-      if (context == null || !context.mounted) return;
-      await checkForAppUpdate(context, ref);
+      await _checkPermission();
     } finally {
       if (mounted) setState(() => _sourceUpdatePromptsReady = true);
     }
@@ -378,7 +371,7 @@ class _CyShineMusicAppState extends ConsumerState<CyShineMusicApp>
             );
 
             return MaterialApp.router(
-              title: '栖弦',
+              title: '栖弦·zero',
               localizationsDelegates: const [PrismChineseStrings.delegate],
               debugShowCheckedModeBanner: false,
               themeAnimationDuration: Duration.zero,
@@ -401,9 +394,7 @@ class _CyShineMusicAppState extends ConsumerState<CyShineMusicApp>
                         child: MusicSourceUpdatePrompt(
                           navigatorKey: rootNavigatorKey,
                           ready: _sourceUpdatePromptsReady,
-                          child: StartupGate(
-                            skipStartupScreen: settings.skipStartupScreen,
-                            onReady: _onStartupReady,
+                          child: GestureLauncherScope(
                             child: child ?? const SizedBox.shrink(),
                           ),
                         ),

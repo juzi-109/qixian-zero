@@ -45,6 +45,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 import io.flutter.embedding.engine.FlutterEngine;
@@ -61,6 +62,8 @@ public class AudioService extends MediaBrowserServiceCompat {
     private static final String SHARED_PREFERENCES_NAME = "audio_service_preferences";
 
     private static final int NOTIFICATION_ID = 1124;
+    private static final int FLAG_ALWAYS_SHOW_TICKER = 0x01000000;
+    private static final int FLAG_ONLY_UPDATE_TICKER = 0x02000000;
     private static final int REQUEST_CONTENT_INTENT = 1000;
     public static final String NOTIFICATION_CLICK_ACTION = "com.ryanheise.audioservice.NOTIFICATION_CLICK";
     public static final String CUSTOM_ACTION_STOP = "com.ryanheise.audioservice.action.STOP";
@@ -113,9 +116,12 @@ public class AudioService extends MediaBrowserServiceCompat {
 
     public static int toKeyCode(long action) {
         if (action == PlaybackStateCompat.ACTION_PLAY) {
-            return KEYCODE_BYPASS_PLAY;
+            // custom: KEYCODE_MUTE (legacy BYPASS_PLAY) is swallowed by the
+            // system on Android 13+ / Flyme, so a paused->play tap never
+            // reaches onMediaButtonEvent. Use the standard media key instead.
+            return KeyEvent.KEYCODE_MEDIA_PLAY;
         } else if (action == PlaybackStateCompat.ACTION_PAUSE) {
-            return KEYCODE_BYPASS_PAUSE;
+            return KeyEvent.KEYCODE_MEDIA_PAUSE;
         } else {
             return PlaybackStateCompat.toKeyCode(action);
         }
@@ -273,6 +279,7 @@ public class AudioService extends MediaBrowserServiceCompat {
     private MediaSessionCallback mediaSessionCallback;
     private List<MediaControl> controls = new ArrayList<>();
     private List<NotificationCompat.Action> nativeActions = new ArrayList<>();
+    private List<NotificationCompat.Action> notificationActions = new ArrayList<>();
     private List<PlaybackStateCompat.CustomAction> customActions = new ArrayList<>();
     private int[] compactActionIndices;
     private MediaMetadataCompat mediaMetadata;
@@ -284,6 +291,8 @@ public class AudioService extends MediaBrowserServiceCompat {
     private int repeatMode;
     private int shuffleMode;
     private boolean notificationCreated;
+    private boolean flymeStatusBarLyricSupported;
+    private volatile String statusBarLyric = "";
     private final Handler handler = new Handler(Looper.getMainLooper());
     private VolumeProviderCompat volumeProvider;
 
@@ -313,6 +322,7 @@ public class AudioService extends MediaBrowserServiceCompat {
         playing = false;
         processingState = AudioProcessingState.idle;
         mediaSession = new MediaSessionCompat(this, "media-session");
+        flymeStatusBarLyricSupported = isFlymeDevice();
         vivoLyrics = new VivoLyricsPublisher(mediaSession);
 
         configure(new AudioServiceConfig(getApplicationContext()));
@@ -369,6 +379,15 @@ public class AudioService extends MediaBrowserServiceCompat {
         stopSelf();
     }
 
+    public static void terminateApp(final Context context) {
+        if (instance != null) instance.stop();
+        new Handler(Looper.getMainLooper()).postDelayed(() -> {
+            NotificationManager manager = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (manager != null) manager.cancel(NOTIFICATION_ID);
+            android.os.Process.killProcess(android.os.Process.myPid());
+        }, 200);
+    }
+
     @Override
     public void onDestroy() {
         if (vivoLyrics != null) vivoLyrics.close();
@@ -382,6 +401,7 @@ public class AudioService extends MediaBrowserServiceCompat {
         queue.clear();
         mediaMetadataCache.clear();
         controls.clear();
+        notificationActions.clear();
         artBitmapCache.evictAll();
         compactActionIndices = null;
         releaseMediaSession();
@@ -394,6 +414,7 @@ public class AudioService extends MediaBrowserServiceCompat {
         releaseWakeLock();
         instance = null;
         notificationCreated = false;
+        statusBarLyric = "";
     }
 
     public AudioServiceConfig getConfig() {
@@ -436,6 +457,30 @@ public class AudioService extends MediaBrowserServiceCompat {
         int iconId = getResourceId(resource);
         return new NotificationCompat.Action(iconId, label,
                 buildMediaButtonPendingIntent(actionCode));
+    }
+
+    PendingIntent buildCustomActionPendingIntent(String action, Bundle extras) {
+        Intent intent = new Intent(this, MediaButtonReceiver.class);
+        intent.setAction(MediaButtonReceiver.ACTION_CUSTOM);
+        intent.putExtra(MediaButtonReceiver.EXTRA_CUSTOM_ACTION, action);
+        intent.putExtra(MediaButtonReceiver.EXTRA_CUSTOM_EXTRAS, extras);
+        int flags = PendingIntent.FLAG_UPDATE_CURRENT;
+        if (Build.VERSION.SDK_INT >= 23) {
+            flags |= PendingIntent.FLAG_IMMUTABLE;
+        }
+        return PendingIntent.getBroadcast(this, action.hashCode(), intent, flags);
+    }
+
+    NotificationCompat.Action createCustomNotificationAction(MediaControl control) {
+        int iconId = getResourceId(control.icon);
+        return new NotificationCompat.Action(iconId, control.label,
+                buildCustomActionPendingIntent(control.customAction.name,
+                        mapToBundle(control.customAction.extras)));
+    }
+
+    public void handleCustomAction(String action, Bundle extras) {
+        if (mediaSession == null || action == null) return;
+        mediaSession.getController().getTransportControls().sendCustomAction(action, extras);
     }
 
     private boolean needCustomMediaControl(MediaControl control) {
@@ -496,7 +541,7 @@ public class AudioService extends MediaBrowserServiceCompat {
         Intent intent = new Intent(this, MediaButtonReceiver.class);
         intent.setAction(Intent.ACTION_MEDIA_BUTTON);
         intent.putExtra(Intent.EXTRA_KEY_EVENT, new KeyEvent(KeyEvent.ACTION_DOWN, keyCode));
-        int flags = 0;
+        int flags = PendingIntent.FLAG_UPDATE_CURRENT;
         if (Build.VERSION.SDK_INT >= 23) {
             flags |= PendingIntent.FLAG_IMMUTABLE;
         }
@@ -523,6 +568,7 @@ public class AudioService extends MediaBrowserServiceCompat {
         }
         this.controls = controls;
         this.nativeActions.clear();
+        this.notificationActions.clear();
         this.customActions.clear();
         for (MediaControl control : controls) {
             final PlaybackStateCompat.CustomAction customAction = createCustomAction(control);
@@ -530,6 +576,11 @@ public class AudioService extends MediaBrowserServiceCompat {
                 customActions.add(customAction);
             } else {
                 nativeActions.add(createAction(control.icon, control.label, control.actionCode));
+            }
+            if (control.customAction != null) {
+                notificationActions.add(createCustomNotificationAction(control));
+            } else {
+                notificationActions.add(createAction(control.icon, control.label, control.actionCode));
             }
         }
         this.compactActionIndices = compactActionIndices;
@@ -627,10 +678,37 @@ public class AudioService extends MediaBrowserServiceCompat {
         }
     }
 
+    private static boolean isFlymeDevice() {
+        String manufacturer = Build.MANUFACTURER == null ? "" : Build.MANUFACTURER.toLowerCase(Locale.ROOT);
+        String brand = Build.BRAND == null ? "" : Build.BRAND.toLowerCase(Locale.ROOT);
+        if (manufacturer.contains("meizu") || brand.contains("meizu")) return true;
+        try {
+            Class<?> properties = Class.forName("android.os.SystemProperties");
+            java.lang.reflect.Method get = properties.getMethod("get", String.class, String.class);
+            String display = (String) get.invoke(null, "ro.build.display.id", "");
+            String flyme = (String) get.invoke(null, "ro.build.version.flyme", "");
+            String model = (String) get.invoke(null, "ro.meizu.product.model", "");
+            return (display != null && display.toLowerCase(Locale.ROOT).contains("flyme"))
+                    || (flyme != null && !flyme.isEmpty())
+                    || (model != null && !model.isEmpty());
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    void setStatusBarLyric(String text) {
+        String next = text == null ? "" : text.replace('\r', ' ').replace('\n', ' ').trim();
+        if (next.equals(statusBarLyric)) return;
+        statusBarLyric = next;
+        if (notificationCreated) {
+            updateNotification();
+        }
+    }
+
     private Notification buildNotification() {
         int[] compactActionIndices = this.compactActionIndices;
         if (compactActionIndices == null) {
-            compactActionIndices = new int[Math.min(MAX_COMPACT_ACTIONS, nativeActions.size())];
+            compactActionIndices = new int[Math.min(MAX_COMPACT_ACTIONS, notificationActions.size())];
             for (int i = 0; i < compactActionIndices.length; i++) compactActionIndices[i] = i;
         }
         NotificationCompat.Builder builder = getNotificationBuilder();
@@ -652,7 +730,7 @@ public class AudioService extends MediaBrowserServiceCompat {
         // TODO: Look at setColorized
         if (config.notificationColor != -1)
             builder.setColor(config.notificationColor);
-        for (NotificationCompat.Action action : nativeActions) {
+        for (NotificationCompat.Action action : notificationActions) {
             builder.addAction(action);
         }
         final MediaStyle style = new MediaStyle()
@@ -666,7 +744,20 @@ public class AudioService extends MediaBrowserServiceCompat {
             builder.setOngoing(true);
         }
         builder.setStyle(style);
-        return builder.build();
+        String ticker = flymeStatusBarLyricSupported ? statusBarLyric : "";
+        boolean hasTicker = ticker != null && !ticker.isEmpty();
+        if (hasTicker) {
+            builder.setTicker(ticker);
+        }
+        Notification notification = builder.build();
+        if (hasTicker) {
+            // Do not provide ticker_icon / ticker_icon_switch extras here:
+            // Flyme then shows the lyric text without a leading icon.
+            notification.flags |= FLAG_ALWAYS_SHOW_TICKER
+                    | FLAG_ONLY_UPDATE_TICKER
+                    | Notification.FLAG_NO_CLEAR;
+        }
+        return notification;
     }
 
     private NotificationManager getNotificationManager() {
@@ -686,6 +777,7 @@ public class AudioService extends MediaBrowserServiceCompat {
             notificationBuilder = new NotificationCompat.Builder(this, notificationChannelId)
                     .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
                     .setShowWhen(false)
+                    .setOnlyAlertOnce(true)
                     .setDeleteIntent(buildDeletePendingIntent())
             ;
         }
@@ -946,6 +1038,7 @@ public class AudioService extends MediaBrowserServiceCompat {
 
         @Override
         public void onPlay() {
+            android.util.Log.i("CyShineMedia", "onPlay() listener=" + (listener != null));
             if (listener == null) return;
             listener.onPlay();
         }
@@ -974,6 +1067,7 @@ public class AudioService extends MediaBrowserServiceCompat {
             // TODO: use typesafe version once SDK 33 is released.
             @SuppressWarnings("deprecation")
             final KeyEvent event = (KeyEvent)mediaButtonEvent.getExtras().getParcelable(Intent.EXTRA_KEY_EVENT);
+            android.util.Log.i("CyShineMedia", "onMediaButtonEvent key=" + (event == null ? -1 : event.getKeyCode()) + " action=" + (event == null ? -1 : event.getAction()));
             if (event.getAction() == KeyEvent.ACTION_DOWN) {
                 switch (event.getKeyCode()) {
                 case KEYCODE_BYPASS_PLAY:

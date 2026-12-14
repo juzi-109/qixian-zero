@@ -30,7 +30,14 @@ class ShellBottomArea extends InheritedWidget {
     final area = maybeOf(context);
     if (area == null) return legacyPadding;
     return switch (area.navigationMode) {
-      AppNavigationMode.native => 16 + area.floatingExtent,
+      AppNavigationMode.singleCapsule => legacyPadding,
+      // The native bar floats over the page, so scrollables must clear the
+      // whole strip themselves (bar + player + system inset). When the
+      // controls are hidden only the system gesture inset remains.
+      AppNavigationMode.native =>
+        area.extent > 0
+            ? area.extent + 16
+            : MediaQuery.paddingOf(context).bottom + 16,
       AppNavigationMode.floatingCapsule =>
         area.extent > 0 ? area.extent + 16 : legacyPadding,
     };

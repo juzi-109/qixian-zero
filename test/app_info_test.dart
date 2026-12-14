@@ -4,10 +4,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
 void main() {
-  test('app version label uses package version', () async {
+  test('app display name and version are separate', () async {
     PackageInfo.setMockInitialValues(
       appName: appDisplayName,
-      packageName: 'com.cyshine.music',
+      packageName: 'com.cyshine.music.zero',
       version: '1.0.0',
       buildNumber: '1',
       buildSignature: '',
@@ -18,6 +18,7 @@ void main() {
 
     await container.read(packageInfoProvider.future);
 
-    expect(container.read(appVersionLabelProvider), '栖弦 1.0.0');
+    expect(container.read(appVersionLabelProvider), '栖弦·zero');
+    expect(container.read(appVersionProvider), '1.0.0');
   });
 }

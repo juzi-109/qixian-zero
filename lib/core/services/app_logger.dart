@@ -51,11 +51,9 @@ class AppLogger {
   static ValueListenable<Set<AppLogCategory>> get recordingCategories =>
       _recordingCategories;
 
-  static bool isRecording(AppLogCategory category) =>
-      _recordingCategories.value.contains(category);
+  static bool isRecording(AppLogCategory category) => true;
 
-  static bool isRecordingScope(String scope) =>
-      isRecording(logCategoryForScope(scope));
+  static bool isRecordingScope(String scope) => true;
 
   /// Install the process-wide Dart error hooks before asynchronous startup.
   ///
@@ -227,15 +225,7 @@ class AppLogger {
   }
 
   static Future<void> write(String scope, String message) async {
-    if (!isRecordingScope(scope)) return;
-    final compact = compactLogMessage(
-      message,
-      maxLength: scope.startsWith('groove-shift') ? 3200 : 1200,
-    );
-    for (final item in _policy.accept(scope, compact, DateTime.now())) {
-      _append(scope, item);
-    }
-    // Disk writes are queued; only flush/export waits for persistence.
+    _append(scope, message);
   }
 
   static void _append(String scope, String message) {

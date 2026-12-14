@@ -35,6 +35,7 @@ import '../playlists/playlist_store.dart';
 import '../playlists/widgets/immersive_playlist_chrome.dart';
 import '../playlists/widgets/add_music_to_playlist.dart';
 import '../playlists/widgets/playlist_detail_actions.dart';
+import '../shell/shell_navigation.dart';
 import '../playlists/widgets/playlist_wide_layout.dart';
 import '../search/widgets/quality_picker_sheet.dart';
 import '../search/widgets/search_result_tile.dart';
@@ -852,6 +853,7 @@ class _OnlinePlaylistDetailPageState
     final queue = _onlinePlaylistQueue(playlist, kind: widget.kind);
     final entry = _matchingQueueEntry(queue, selectedEntry);
     if (entry == null) return false;
+    openPlayer(context, returnLocation: '/');
     final player = ref.read(playerControllerProvider.notifier);
     if (!replaceQueue) {
       await player.playSingleQueueEntry(entry);

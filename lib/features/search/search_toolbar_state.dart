@@ -27,3 +27,7 @@ class SearchToolbarState {
 final searchToolbarStateProvider = StateProvider<SearchToolbarState>(
   (ref) => const SearchToolbarState(),
 );
+
+/// Monotonic request token used by global shortcuts to open the network
+/// search view and raise the keyboard, even if the page is already mounted.
+final searchLaunchRequestProvider = StateProvider<int>((ref) => 0);

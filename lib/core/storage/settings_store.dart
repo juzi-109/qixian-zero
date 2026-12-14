@@ -33,14 +33,19 @@ const String _kFlowingLightEnabledKey = 'flowing_light_enabled';
 const String _kLyricViewBlurDisabledKey = 'lyric_view_blur_disabled';
 const String _kSquareAlbumCoverEnabledKey = 'square_album_cover_enabled';
 const String _kImmersivePlayerEnabledKey = 'immersive_player_enabled';
+
+/// Remembers whether dynamic flowing light was on right before entering the
+/// immersive player. The two effects are mutually exclusive, so leaving the
+/// immersive player restores the pre-entry effect instead of silently keeping
+/// the light off.
+const String _kFlowingLightBeforeImmersiveKey =
+    'flowing_light_before_immersive';
 const String _kLyricFontWeightKey = 'lyric_font_weight';
 const String _kLyricFontSizeKey = 'lyric_font_size';
 const String _kCarPadModeEnabledKey = 'car_pad_mode_enabled';
 const String _kCarDisplayEnabledKey = 'car_display_enabled';
 const String _kCarDisplaySizeKey = 'car_display_size';
 const String _kAutoPlayOnStartupKey = 'auto_play_on_startup';
-const String _kSkipStartupScreenKey = 'skip_startup_screen';
-const String _kCheckForUpdatesOnStartupKey = 'check_for_updates_on_startup';
 const String _kUseNativeNavigationKey = 'use_native_navigation';
 const String _kNavigationModeKey = 'navigation_mode';
 const String _kNetworkAdapterModeKey = 'network_adapter_mode';
@@ -53,21 +58,24 @@ const String _kDiscoverySourceOrderKey = 'discovery_source_order';
 const String _kPlatformButtonOnLeftKey = 'platform_button_on_left';
 const String _kOnlinePlaybackQualityKey = 'online_playback_quality';
 const String _kBatchDownloadQualityKey = 'batch_download_quality';
+const String _kPlaybackQualityDefaultsMigratedKey =
+    'playback_quality_defaults_migrated_v1';
 const String _kShowMiniLyricsKey = 'show_mini_lyrics';
 const String _kGrooveShiftEnabledKey = 'groove_shift_enabled';
 const String _kAllowMixWithOthersKey = 'allow_mix_with_others';
 const String _kBluetoothLyricEnabledKey = 'bluetooth_lyric_enabled';
 const String _kBluetoothFullLyricEnabledKey = 'bluetooth_full_lyric_enabled';
 const String _kBluetoothLyricNoticeSeenKey = 'bluetooth_lyric_notice_seen';
+const String _kStatusBarLyricEnabledKey = 'status_bar_lyric_enabled';
 const String _kDebugModeKey = 'debug_mode';
 const String _kLegacyBaseUrlKey = 'base_url';
 
 const kLyricFontWeightMin = 100.0;
 const kLyricFontWeightMax = 1000.0;
-const kLyricFontWeightDefault = 200.0;
+const kLyricFontWeightDefault = 500.0;
 const kLyricFontSizeMin = 16.0;
 const kLyricFontSizeMax = 56.0;
-const kLyricFontSizeDefault = 28.0;
+const kLyricFontSizeDefault = 32.0;
 
 double normalizeLyricFontWeight(double value) =>
     (value.clamp(kLyricFontWeightMin, kLyricFontWeightMax) / 100)
@@ -79,6 +87,7 @@ double normalizeLyricFontSize(double value) =>
 
 enum AppNavigationMode {
   native('native', '原生底栏', '系统风格底部导航栏搭配悬浮播放条'),
+  singleCapsule('single_capsule', '单胶囊', '悬浮菜单与播放条滑动切换'),
   floatingCapsule('floating_capsule', '悬浮胶囊', '液态悬浮底栏，支持拖拽跟随和弹性选中动画');
 
   const AppNavigationMode(this.code, this.label, this.description);
@@ -87,22 +96,18 @@ enum AppNavigationMode {
   final String label;
   final String description;
 
-  // Kept as source-compatible aliases for older integrations and persisted
-  // settings. They are intentionally absent from [values], so the settings
-  // UI only exposes the two supported shell layouts.
-  static const AppNavigationMode singleCapsule =
-      AppNavigationMode.floatingCapsule;
+  // Legacy alias kept for persisted dual-capsule settings.
   static const AppNavigationMode dualCapsule =
       AppNavigationMode.floatingCapsule;
 
   static AppNavigationMode fromCode(String? code) {
-    if (code == 'single_capsule' || code == 'dual_capsule') {
+    if (code == 'dual_capsule') {
       return AppNavigationMode.floatingCapsule;
     }
     for (final mode in values) {
       if (mode.code == code) return mode;
     }
-    return floatingCapsule;
+    return singleCapsule;
   }
 }
 
@@ -130,12 +135,10 @@ class AppSettings {
     this.carDisplayEnabled = false,
     this.carDisplaySize = 1.0,
     this.autoPlayOnStartup = false,
-    this.skipStartupScreen = false,
-    this.checkForUpdatesOnStartup = true,
     required this.navigationMode,
     required this.networkAdapterMode,
     required this.enabledSearchSources,
-    this.defaultSearchSource = MusicSource.all,
+    this.defaultSearchSource = MusicSource.tx,
     this.replaceQueueOnSearchPlay = true,
     required this.discoverySourceOrder,
     this.platformButtonOnLeft = false,
@@ -147,6 +150,7 @@ class AppSettings {
     required this.bluetoothLyricEnabled,
     required this.bluetoothFullLyricEnabled,
     required this.bluetoothLyricNoticeSeen,
+    this.statusBarLyricEnabled = true,
     required this.debugMode,
   });
 
@@ -180,8 +184,6 @@ class AppSettings {
   final bool carDisplayEnabled;
   final double carDisplaySize;
   final bool autoPlayOnStartup;
-  final bool skipStartupScreen;
-  final bool checkForUpdatesOnStartup;
   final AppNavigationMode navigationMode;
   bool get useNativeNavigation => navigationMode == AppNavigationMode.native;
   final NetworkAdapterMode networkAdapterMode;
@@ -208,6 +210,7 @@ class AppSettings {
   final bool bluetoothLyricEnabled;
   final bool bluetoothFullLyricEnabled;
   final bool bluetoothLyricNoticeSeen;
+  final bool statusBarLyricEnabled;
   final bool debugMode;
 
   ({bool flowingLight, bool immersive}) _resolvePlayerEffects({
@@ -247,8 +250,6 @@ class AppSettings {
     bool? carDisplayEnabled,
     double? carDisplaySize,
     bool? autoPlayOnStartup,
-    bool? skipStartupScreen,
-    bool? checkForUpdatesOnStartup,
     AppNavigationMode? navigationMode,
     bool? useNativeNavigation,
     NetworkAdapterMode? networkAdapterMode,
@@ -265,6 +266,7 @@ class AppSettings {
     bool? bluetoothLyricEnabled,
     bool? bluetoothFullLyricEnabled,
     bool? bluetoothLyricNoticeSeen,
+    bool? statusBarLyricEnabled,
     bool? debugMode,
   }) => AppSettings(
     downloadDir: downloadDir ?? this.downloadDir,
@@ -295,15 +297,12 @@ class AppSettings {
     carDisplayEnabled: carDisplayEnabled ?? this.carDisplayEnabled,
     carDisplaySize: carDisplaySize ?? this.carDisplaySize,
     autoPlayOnStartup: autoPlayOnStartup ?? this.autoPlayOnStartup,
-    skipStartupScreen: skipStartupScreen ?? this.skipStartupScreen,
-    checkForUpdatesOnStartup:
-        checkForUpdatesOnStartup ?? this.checkForUpdatesOnStartup,
     navigationMode:
         navigationMode ??
         (useNativeNavigation != null
             ? (useNativeNavigation
                   ? AppNavigationMode.native
-                  : AppNavigationMode.floatingCapsule)
+                  : AppNavigationMode.singleCapsule)
             : this.navigationMode),
     networkAdapterMode: networkAdapterMode ?? this.networkAdapterMode,
     enabledSearchSources: enabledSearchSources ?? this.enabledSearchSources,
@@ -322,6 +321,7 @@ class AppSettings {
         bluetoothFullLyricEnabled ?? this.bluetoothFullLyricEnabled,
     bluetoothLyricNoticeSeen:
         bluetoothLyricNoticeSeen ?? this.bluetoothLyricNoticeSeen,
+    statusBarLyricEnabled: statusBarLyricEnabled ?? this.statusBarLyricEnabled,
     debugMode: debugMode ?? this.debugMode,
   );
 
@@ -335,14 +335,13 @@ class AppSettings {
     flowingLightEnabled: true,
     carPadModeEnabled: false,
     autoPlayOnStartup: false,
-    skipStartupScreen: false,
-    navigationMode: AppNavigationMode.floatingCapsule,
+    navigationMode: AppNavigationMode.singleCapsule,
     networkAdapterMode: NetworkAdapterMode.system,
     enabledSearchSources: kDefaultEnabledSearchSources,
     replaceQueueOnSearchPlay: true,
     discoverySourceOrder: kDefaultDiscoverySourceOrder,
-    onlinePlaybackQuality: OnlinePlaybackQuality.highest,
-    batchDownloadQuality: OnlinePlaybackQuality.highest,
+    onlinePlaybackQuality: OnlinePlaybackQuality.high,
+    batchDownloadQuality: OnlinePlaybackQuality.lossless,
     showMiniLyrics: true,
     allowMixWithOthers: false,
     bluetoothLyricEnabled: false,
@@ -392,8 +391,35 @@ class SettingsNotifier extends Notifier<AppSettings> {
       }
     }
     final defaultSearchSource = MusicSource.fromCode(
-      _prefs.getString(_kDefaultSearchSourceKey) ?? 'all',
+      _prefs.getString(_kDefaultSearchSourceKey) ?? 'tx',
     );
+    final migrateQualityDefaults =
+        _prefs.getBool(_kPlaybackQualityDefaultsMigratedKey) != true;
+    var onlineQualityCode = _prefs.getString(_kOnlinePlaybackQualityKey);
+    var batchQualityCode = _prefs.getString(_kBatchDownloadQualityKey);
+    if (migrateQualityDefaults) {
+      // Older builds persisted "highest" as their implicit default. Reset that
+      // legacy default once, while preserving every explicit quality choice.
+      if (onlineQualityCode == OnlinePlaybackQuality.highest.code) {
+        onlineQualityCode = OnlinePlaybackQuality.high.code;
+      }
+      if (batchQualityCode == OnlinePlaybackQuality.highest.code) {
+        batchQualityCode = OnlinePlaybackQuality.lossless.code;
+      }
+      unawaited(
+        _prefs.setString(
+          _kOnlinePlaybackQualityKey,
+          onlineQualityCode ?? OnlinePlaybackQuality.high.code,
+        ),
+      );
+      unawaited(
+        _prefs.setString(
+          _kBatchDownloadQualityKey,
+          batchQualityCode ?? OnlinePlaybackQuality.lossless.code,
+        ),
+      );
+      unawaited(_prefs.setBool(_kPlaybackQualityDefaultsMigratedKey, true));
+    }
     final storedFlowingLight = _prefs.getBool(_kFlowingLightEnabledKey);
     final playerEffects = AppSettings.fallback._resolvePlayerEffects(
       flowingLight: storedFlowingLight,
@@ -458,9 +484,6 @@ class SettingsNotifier extends Notifier<AppSettings> {
         _prefs.getDouble(_kCarDisplaySizeKey),
       ),
       autoPlayOnStartup: _prefs.getBool(_kAutoPlayOnStartupKey) ?? false,
-      skipStartupScreen: _prefs.getBool(_kSkipStartupScreenKey) ?? false,
-      checkForUpdatesOnStartup:
-          _prefs.getBool(_kCheckForUpdatesOnStartupKey) ?? true,
       navigationMode: _decodeNavigationMode(_prefs),
       networkAdapterMode: NetworkAdapterPreference.current,
       enabledSearchSources: enabledSearchSources,
@@ -478,10 +501,12 @@ class SettingsNotifier extends Notifier<AppSettings> {
       ),
       platformButtonOnLeft: _prefs.getBool(_kPlatformButtonOnLeftKey) ?? false,
       onlinePlaybackQuality: OnlinePlaybackQuality.fromCode(
-        _prefs.getString(_kOnlinePlaybackQualityKey),
+        onlineQualityCode,
+        fallback: OnlinePlaybackQuality.high,
       ),
       batchDownloadQuality: OnlinePlaybackQuality.fromCode(
-        _prefs.getString(_kBatchDownloadQualityKey),
+        batchQualityCode,
+        fallback: OnlinePlaybackQuality.lossless,
       ),
       showMiniLyrics: _prefs.getBool(_kShowMiniLyricsKey) ?? true,
       grooveShiftEnabled: _prefs.getBool(_kGrooveShiftEnabledKey) ?? false,
@@ -492,6 +517,7 @@ class SettingsNotifier extends Notifier<AppSettings> {
           _prefs.getBool(_kBluetoothFullLyricEnabledKey) ?? false,
       bluetoothLyricNoticeSeen:
           _prefs.getBool(_kBluetoothLyricNoticeSeenKey) ?? false,
+      statusBarLyricEnabled: _prefs.getBool(_kStatusBarLyricEnabledKey) ?? true,
       debugMode: _prefs.getBool(_kDebugModeKey) ?? false,
     );
   }
@@ -501,7 +527,7 @@ class SettingsNotifier extends Notifier<AppSettings> {
     if (code != null) return AppNavigationMode.fromCode(code);
     return (prefs.getBool(_kUseNativeNavigationKey) ?? false)
         ? AppNavigationMode.native
-        : AppNavigationMode.floatingCapsule;
+        : AppNavigationMode.singleCapsule;
   }
 
   Future<void> setDownloadDir(String value) async {
@@ -654,8 +680,11 @@ class SettingsNotifier extends Notifier<AppSettings> {
     state = state.copyWith(playlistArtworkColorsEnabled: value);
   }
 
-  Future<void> setFlowingLightEnabled(bool value) =>
-      _setPlayerEffects(flowingLight: value);
+  Future<void> setFlowingLightEnabled(bool value) async {
+    // A manual choice overrides any pending "restore after immersive" memory.
+    await _prefs.remove(_kFlowingLightBeforeImmersiveKey);
+    await _setPlayerEffects(flowingLight: value);
+  }
 
   Future<void> setLyricViewBlurDisabled(bool value) async {
     await _prefs.setBool(_kLyricViewBlurDisabledKey, value);
@@ -667,8 +696,27 @@ class SettingsNotifier extends Notifier<AppSettings> {
     state = state.copyWith(squareAlbumCoverEnabled: value);
   }
 
-  Future<void> setImmersivePlayerEnabled(bool value) =>
-      _setPlayerEffects(immersive: value);
+  Future<void> setImmersivePlayerEnabled(bool value) async {
+    if (value == state.immersivePlayerEnabled) return;
+    if (value) {
+      // Entering immersive turns flowing light off; remember whether it was on
+      // so leaving immersive can restore the previous effect.
+      await _prefs.setBool(
+        _kFlowingLightBeforeImmersiveKey,
+        state.flowingLightEnabled,
+      );
+      await _setPlayerEffects(immersive: true);
+      return;
+    }
+    final wasFlowing =
+        _prefs.getBool(_kFlowingLightBeforeImmersiveKey) ?? false;
+    await _prefs.remove(_kFlowingLightBeforeImmersiveKey);
+    if (wasFlowing && !state.flowingLightEnabled) {
+      await _setPlayerEffects(flowingLight: true, immersive: false);
+      return;
+    }
+    await _setPlayerEffects(immersive: false);
+  }
 
   Future<void> _setPlayerEffects({bool? flowingLight, bool? immersive}) async {
     final effects = state._resolvePlayerEffects(
@@ -746,16 +794,6 @@ class SettingsNotifier extends Notifier<AppSettings> {
     state = state.copyWith(autoPlayOnStartup: value);
   }
 
-  Future<void> setSkipStartupScreen(bool value) async {
-    await _prefs.setBool(_kSkipStartupScreenKey, value);
-    state = state.copyWith(skipStartupScreen: value);
-  }
-
-  Future<void> setCheckForUpdatesOnStartup(bool value) async {
-    await _prefs.setBool(_kCheckForUpdatesOnStartupKey, value);
-    state = state.copyWith(checkForUpdatesOnStartup: value);
-  }
-
   Future<void> setNavigationMode(AppNavigationMode mode) async {
     await _prefs.setString(_kNavigationModeKey, mode.code);
     await _prefs.setBool(
@@ -767,7 +805,7 @@ class SettingsNotifier extends Notifier<AppSettings> {
 
   Future<void> setUseNativeNavigation(bool value) async {
     await setNavigationMode(
-      value ? AppNavigationMode.native : AppNavigationMode.floatingCapsule,
+      value ? AppNavigationMode.native : AppNavigationMode.singleCapsule,
     );
   }
 
@@ -801,8 +839,6 @@ class SettingsNotifier extends Notifier<AppSettings> {
       'carDisplayEnabled': state.carDisplayEnabled,
       'carDisplaySize': state.carDisplaySize,
       'autoPlayOnStartup': state.autoPlayOnStartup,
-      'skipStartupScreen': state.skipStartupScreen,
-      'checkForUpdatesOnStartup': state.checkForUpdatesOnStartup,
       'navigationMode': state.navigationMode.code,
       'networkAdapterMode': state.networkAdapterMode.code,
       'enabledSearchSources': [
@@ -822,6 +858,7 @@ class SettingsNotifier extends Notifier<AppSettings> {
       'bluetoothLyricEnabled': state.bluetoothLyricEnabled,
       'bluetoothFullLyricEnabled': state.bluetoothFullLyricEnabled,
       'bluetoothLyricNoticeSeen': state.bluetoothLyricNoticeSeen,
+      'statusBarLyricEnabled': state.statusBarLyricEnabled,
       'debugMode': state.debugMode,
     },
   };
@@ -943,16 +980,6 @@ class SettingsNotifier extends Notifier<AppSettings> {
         'autoPlayOnStartup',
         current.autoPlayOnStartup,
       ),
-      skipStartupScreen: _backupBool(
-        json,
-        'skipStartupScreen',
-        current.skipStartupScreen,
-      ),
-      checkForUpdatesOnStartup: _backupBool(
-        json,
-        'checkForUpdatesOnStartup',
-        current.checkForUpdatesOnStartup,
-      ),
       navigationMode: _backupNavigationMode(json, current.navigationMode),
       networkAdapterMode: _backupNetworkAdapterMode(
         json,
@@ -1011,6 +1038,11 @@ class SettingsNotifier extends Notifier<AppSettings> {
         'bluetoothLyricNoticeSeen',
         current.bluetoothLyricNoticeSeen,
       ),
+      statusBarLyricEnabled: _backupBool(
+        json,
+        'statusBarLyricEnabled',
+        current.statusBarLyricEnabled,
+      ),
       debugMode: _backupBool(json, 'debugMode', current.debugMode),
     );
   }
@@ -1055,11 +1087,6 @@ class SettingsNotifier extends Notifier<AppSettings> {
       _prefs.setBool(_kCarDisplayEnabledKey, next.carDisplayEnabled),
       _prefs.setDouble(_kCarDisplaySizeKey, next.carDisplaySize),
       _prefs.setBool(_kAutoPlayOnStartupKey, next.autoPlayOnStartup),
-      _prefs.setBool(_kSkipStartupScreenKey, next.skipStartupScreen),
-      _prefs.setBool(
-        _kCheckForUpdatesOnStartupKey,
-        next.checkForUpdatesOnStartup,
-      ),
       _prefs.setString(_kNavigationModeKey, next.navigationMode.code),
       _prefs.setBool(_kUseNativeNavigationKey, next.useNativeNavigation),
       _prefs.setString(_kNetworkAdapterModeKey, next.networkAdapterMode.code),
@@ -1095,6 +1122,7 @@ class SettingsNotifier extends Notifier<AppSettings> {
         _kBluetoothLyricNoticeSeenKey,
         next.bluetoothLyricNoticeSeen,
       ),
+      _prefs.setBool(_kStatusBarLyricEnabledKey, next.statusBarLyricEnabled),
       _prefs.setBool(_kDebugModeKey, next.debugMode),
     ]);
     NetworkAdapterPreference.current = next.networkAdapterMode;
@@ -1619,6 +1647,11 @@ class SettingsNotifier extends Notifier<AppSettings> {
     state = state.copyWith(bluetoothFullLyricEnabled: value);
   }
 
+  Future<void> setStatusBarLyricEnabled(bool value) async {
+    await _prefs.setBool(_kStatusBarLyricEnabledKey, value);
+    state = state.copyWith(statusBarLyricEnabled: value);
+  }
+
   Future<void> markBluetoothLyricNoticeSeen() async {
     if (state.bluetoothLyricNoticeSeen) return;
     await _prefs.setBool(_kBluetoothLyricNoticeSeenKey, true);
@@ -1683,12 +1716,13 @@ Set<MusicSource> decodeEnabledSearchSources(List<String>? codes) {
 }
 
 const List<MusicSource> kDefaultDiscoverySourceOrder = <MusicSource>[
-  MusicSource.wy,
   MusicSource.tx,
-  MusicSource.kw,
+  MusicSource.wy,
   MusicSource.kg,
+  MusicSource.kw,
   MusicSource.mg,
   MusicSource.qs,
+  MusicSource.am,
 ];
 
 List<MusicSource> decodeDiscoverySourceOrder(List<String>? codes) {
