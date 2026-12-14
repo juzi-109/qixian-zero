@@ -12,6 +12,7 @@ import 'core/models/leaderboard_info.dart';
 import 'core/models/online_collection_kind.dart';
 import 'core/models/playlist_summary.dart';
 import 'core/ui/container_transform.dart';
+import 'core/ui/drag_follow_page.dart';
 import 'core/ui/skippable_exit_transition.dart';
 import 'core/ui/widgets/settings_route_page.dart';
 import 'features/playlists/online_playlist_import_page.dart';
@@ -430,7 +431,7 @@ class _PlayerRouteBackdrop extends StatelessWidget {
 
 /// 发现详情：Heroine 的单层封面弹簧飞行，页面只做淡入/淡出。
 /// 起点继续用于识别卡片入口、重置首次滚动；切回 tab 时不触发飞行。
-CustomTransitionPage<void> _containerTransformPage(
+Page<void> _containerTransformPage(
   BuildContext context, {
   required LocalKey key,
   required Object? extra,
@@ -438,7 +439,7 @@ CustomTransitionPage<void> _containerTransformPage(
 }) {
   final reduceMotion = MediaQuery.disableAnimationsOf(context);
   final origin = extra is ContainerTransformExtra ? extra.origin : null;
-  return CustomTransitionPage<void>(
+  return DragFollowPage<void>(
     key: key,
     transitionDuration: reduceMotion || extra is ShellTabSwitch
         ? Duration.zero
@@ -446,7 +447,8 @@ CustomTransitionPage<void> _containerTransformPage(
     reverseTransitionDuration: reduceMotion
         ? Duration.zero
         : AppMotion.containerTransformDuration,
-    transitionsBuilder: (_, animation, _, child) => SkippableExitTransition(
+    slideOnDrag: false,
+    transitionBuilder: (_, animation, _, child) => SkippableExitTransition(
       animation: animation,
       skipExit: _leavesDiscovery,
       child: ContainerTransformTransition(
@@ -457,27 +459,27 @@ CustomTransitionPage<void> _containerTransformPage(
         child: child,
       ),
     ),
-    child: child,
+    builder: (_) => child,
   );
 }
 
 /// 发现页「查看全部」→ 排行榜列表：整页淡入并轻微上浮，返回时淡出；从别的
 /// tab 切回（[ShellTabSwitch]）时直接出现。
 /// AppShell 对发现区各路由之间不做切换动画，这里的过渡是唯一的。
-CustomTransitionPage<void> _fadeThroughPage(
+Page<void> _fadeThroughPage(
   BuildContext context, {
   required LocalKey key,
   required Object? extra,
   required Widget child,
 }) {
   final reduceMotion = MediaQuery.disableAnimationsOf(context);
-  return CustomTransitionPage<void>(
+  return DragFollowPage<void>(
     key: key,
     transitionDuration: reduceMotion || extra is ShellTabSwitch
         ? Duration.zero
         : AppMotion.medium,
     reverseTransitionDuration: reduceMotion ? Duration.zero : AppMotion.short,
-    transitionsBuilder: (_, animation, _, child) {
+    transitionBuilder: (_, animation, _, child) {
       final eased = animation.drive(CurveTween(curve: AppMotion.emphasized));
       return SkippableExitTransition(
         animation: animation,
@@ -493,7 +495,7 @@ CustomTransitionPage<void> _fadeThroughPage(
         ),
       );
     },
-    child: child,
+    builder: (_) => child,
   );
 }
 

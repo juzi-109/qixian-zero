@@ -16,7 +16,10 @@ import 'package:cy_shine_music/features/player/player_page.dart';
 import 'package:cy_shine_music/features/settings/settings_page.dart';
 import 'package:cy_shine_music/features/shell/app_shell.dart';
 import 'package:cy_shine_music/features/shell/player_transition.dart';
+import 'package:cy_shine_music/features/shell/recent_index_scope.dart';
+import 'package:cy_shine_music/features/shell/widgets/bottom_toolbar.dart';
 import 'package:cy_shine_music/features/shell/widgets/dual_capsule_bottom_navigation.dart';
+import 'package:cy_shine_music/features/shell/widgets/floating_player_bar.dart';
 import 'package:cy_shine_music/features/shell/widgets/mini_player_bar.dart';
 import 'package:cy_shine_music/features/songs/songs_toolbar_state.dart';
 import 'package:cy_shine_music/router.dart';
@@ -522,6 +525,199 @@ void main() {
       },
     );
   }
+
+  testWidgets('single capsule hides and returns with recent index scrolling', (
+    tester,
+  ) async {
+    await _pumpApp(tester, native: false, initialLocation: '/settings');
+    final toolbar = find.byType(BottomToolbar);
+    expect(toolbar, findsOneWidget);
+    expect(tester.widget<BottomToolbar>(toolbar).reveal.value, 1);
+
+    // Open the full-screen recent index from the left edge.
+    final open = await tester.startGesture(const Offset(8, 400));
+    await open.moveBy(const Offset(0, -20));
+    await tester.pump(const Duration(milliseconds: 16));
+    await open.moveBy(const Offset(0, -30));
+    await tester.pump(const Duration(milliseconds: 16));
+    await open.up();
+    await _pumpUi(tester);
+    expect(
+      find.byKey(const ValueKey('recent-index-panel')).hitTestable(),
+      findsOneWidget,
+    );
+
+    // Swiping up inside the index hides the capsule like a normal page.
+    await tester.dragFrom(const Offset(195, 650), const Offset(0, -220));
+    await _pumpUi(tester);
+    expect(tester.widget<BottomToolbar>(toolbar).reveal.value, 0);
+
+    // Swiping down brings it back.
+    await tester.dragFrom(const Offset(195, 400), const Offset(0, 220));
+    await _pumpUi(tester);
+    expect(tester.widget<BottomToolbar>(toolbar).reveal.value, 1);
+    expect(tester.takeException(), isNull);
+  });
+
+  for (final native in [true]) {
+    testWidgets(
+      'recent index on the player shows bottom navigation above the cover layer ($native)',
+      (tester) async {
+        await _pumpApp(tester, native: native, initialLocation: '/settings');
+        await tester.tap(
+          native ? find.byTooltip('打开播放页') : find.byType(FloatingPlayerBar),
+        );
+        await _pumpUi(tester);
+        expect(find.byType(PlayerPage), findsOneWidget);
+
+        final shellStack = tester.widget<Stack>(
+          find
+              .ancestor(
+                of: find.byKey(const ValueKey('shell-player')),
+                matching: find.byType(Stack),
+              )
+              .first,
+        );
+        final keys = shellStack.children.map((child) => child.key).toList();
+        final cover = keys.indexWhere(
+          (key) => key == const ValueKey('shell-shared-cover'),
+        );
+        final index = keys.indexWhere(
+          (key) => key == const ValueKey('shell-recent-index'),
+        );
+        final toolbar = keys.indexWhere(
+          (key) => key == const ValueKey('shell-toolbar'),
+        );
+        expect(cover, lessThan(index));
+        expect(index, lessThan(toolbar));
+
+        final open = await tester.startGesture(const Offset(8, 400));
+        await open.moveBy(const Offset(0, -20));
+        await tester.pump(const Duration(milliseconds: 16));
+        await open.moveBy(const Offset(0, -30));
+        await tester.pump(const Duration(milliseconds: 16));
+        await open.up();
+        await _pumpUi(tester);
+        expect(
+          find.byKey(const ValueKey('recent-index-panel')).hitTestable(),
+          findsOneWidget,
+        );
+
+        final nav = native
+            ? find.byKey(const ValueKey('native-navigation-bar'))
+            : find.byKey(const ValueKey('floating-navigation-dock'));
+        final fade = tester.widget<FadeTransition>(
+          find.ancestor(of: nav, matching: find.byType(FadeTransition)).first,
+        );
+        expect(fade.opacity.value, 1);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
+  testWidgets(
+    'floating dock becomes visible when recent index opens on the player',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      recentIndexPanelVisible.value = true;
+      addTearDown(() => recentIndexPanelVisible.value = false);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
+          child: MaterialApp(
+            builder: buildPrismTestEnvironment,
+            home: Scaffold(
+              body: Align(
+                alignment: Alignment.bottomCenter,
+                child: FloatingCapsuleBottomNavigation(
+                  location: '/',
+                  routeLocation: '/',
+                  showPlayer: false,
+                  visible: true,
+                  reveal: const AlwaysStoppedAnimation<double>(1),
+                  isPlayer: true,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      final fade = tester.widget<FadeTransition>(
+        find.byKey(const ValueKey('floating-navigation-visibility')),
+      );
+      expect(fade.opacity.value, 1);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('single capsule navigation dismisses the recent index', (
+    tester,
+  ) async {
+    final harness = await _pumpApp(
+      tester,
+      native: false,
+      initialLocation: '/settings',
+    );
+    final open = await tester.startGesture(const Offset(8, 400));
+    await open.moveBy(const Offset(0, -20));
+    await tester.pump(const Duration(milliseconds: 16));
+    await open.moveBy(const Offset(0, -30));
+    await tester.pump(const Duration(milliseconds: 16));
+    await open.up();
+    await _pumpUi(tester);
+    expect(
+      find.byKey(const ValueKey('recent-index-panel')).hitTestable(),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byTooltip('发现'));
+    await _pumpUi(tester);
+    expect(harness.location, '/');
+    expect(
+      find.byKey(const ValueKey('recent-index-panel')).hitTestable(),
+      findsNothing,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('pulling the single capsule up dismisses the recent index', (
+    tester,
+  ) async {
+    final harness = await _pumpApp(
+      tester,
+      native: false,
+      initialLocation: '/settings',
+    );
+    final open = await tester.startGesture(const Offset(8, 400));
+    await open.moveBy(const Offset(0, -20));
+    await tester.pump(const Duration(milliseconds: 16));
+    await open.moveBy(const Offset(0, -30));
+    await tester.pump(const Duration(milliseconds: 16));
+    await open.up();
+    await _pumpUi(tester);
+    expect(
+      find.byKey(const ValueKey('recent-index-panel')).hitTestable(),
+      findsOneWidget,
+    );
+
+    // The recent index sits above the player layer; pulling the capsule up
+    // must close it before the player rises underneath.
+    final pull = await tester.startGesture(
+      tester.getCenter(find.byType(BottomToolbar)),
+    );
+    await pull.moveBy(const Offset(0, -20));
+    await pull.moveBy(const Offset(0, -500));
+    await pull.up();
+    await _pumpUi(tester);
+    expect(harness.location, '/player');
+    expect(
+      find.byKey(const ValueKey('recent-index-panel')).hitTestable(),
+      findsNothing,
+    );
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets(
     'an explicit capsule tap can reopen the player during its closing tail',

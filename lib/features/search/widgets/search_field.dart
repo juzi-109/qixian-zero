@@ -1,6 +1,8 @@
 import 'dart:math' as math;
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/material.dart' as material show SearchController;
+import 'package:flutter/rendering.dart';
 import 'package:prism_ui/prism_ui.dart' as prism;
 import 'package:prism_ui/icons/icons.dart' as glyph;
 
@@ -35,11 +37,62 @@ class _NativeSearchFieldState extends State<NativeSearchField> {
     debugLabel: 'search-anchor',
     canRequestFocus: false,
   );
+  // Marks the header widget inside the search view so its outer Material panel
+  // rect can be measured while the view route is open.
+  final _viewHeaderKey = GlobalKey();
+  bool _viewPointerRouteAdded = false;
 
   @override
   void dispose() {
+    _removeViewPointerRoute();
     _barFocusNode.dispose();
     super.dispose();
+  }
+
+  void _onViewOpened() {
+    if (_viewPointerRouteAdded) return;
+    GestureBinding.instance.pointerRouter.addGlobalRoute(_handleGlobalPointer);
+    _viewPointerRouteAdded = true;
+  }
+
+  void _onViewClosed() {
+    _removeViewPointerRoute();
+  }
+
+  void _removeViewPointerRoute() {
+    if (!_viewPointerRouteAdded) return;
+    GestureBinding.instance.pointerRouter.removeGlobalRoute(_handleGlobalPointer);
+    _viewPointerRouteAdded = false;
+  }
+
+  // Any touch on the blank area outside the search panel closes the view, not
+  // just a tap: dragging, swiping or holding there should also dismiss it.
+  void _handleGlobalPointer(PointerEvent event) {
+    if (event is! PointerDownEvent) return;
+    final controller = widget.controller;
+    if (!controller.isAttached || !controller.isOpen) return;
+    final panel = _searchViewPanelRect();
+    if (panel != null && panel.contains(event.position)) return;
+    controller.closeView(controller.text);
+  }
+
+  Rect? _searchViewPanelRect() {
+    final headerContext = _viewHeaderKey.currentContext;
+    if (headerContext == null) return null;
+    RenderBox? panel;
+    headerContext.visitAncestorElements((element) {
+      final widget = element.widget;
+      // Stop at the route overlay boundary so we never reach the shell behind.
+      if (widget is Overlay || widget is Navigator) return false;
+      final renderObject = element.renderObject;
+      if (renderObject is RenderPhysicalShape && renderObject.hasSize) {
+        panel = renderObject;
+      }
+      return true;
+    });
+    if (panel == null) return null;
+    final topLeft = panel!.localToGlobal(Offset.zero);
+    return topLeft & panel!.size;
   }
 
   @override
@@ -70,7 +123,9 @@ class _NativeSearchFieldState extends State<NativeSearchField> {
       searchController: widget.controller,
       isFullScreen: false,
       // A null leading restores SearchAnchor's default back button.
-      viewLeading: const SizedBox.shrink(),
+      viewLeading: SizedBox.shrink(key: _viewHeaderKey),
+      viewOnOpen: _onViewOpened,
+      viewOnClose: _onViewClosed,
       viewOnSubmitted: widget.onSubmitted,
       viewHintText: '搜索歌曲、歌手、歌单、专辑',
       viewBackgroundColor: scheme.surface,

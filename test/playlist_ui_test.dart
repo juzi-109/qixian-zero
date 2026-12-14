@@ -470,8 +470,8 @@ void main() {
     expect(tester.takeException(), isNull);
 
     await openRenameDialog();
-    await tester.enterText(find.byType(TextField), '新的歌单名');
-    await tester.tap(find.widgetWithText(FilledButton, '保存'));
+    await tester.enterText(find.byType(prism.TextField), '新的歌单名');
+    await tester.tap(find.widgetWithText(prism.TextButton, '保存'));
     await tester.pumpAndSettle();
     expect(find.text('新的歌单名'), findsOneWidget);
     await tester.pump(const Duration(seconds: 3));

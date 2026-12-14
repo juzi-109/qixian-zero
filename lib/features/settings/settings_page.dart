@@ -1,5 +1,4 @@
 import '../../theme/app_theme.dart';
-import 'widgets/settings_sheet.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -9,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/services.dart';
 import 'package:material_symbols_icons/symbols.dart';
+import 'package:prism_ui/prism_ui.dart' as prism;
 
 import '../../core/app_info.dart';
 import '../../core/api/dio_factory.dart';
@@ -23,6 +23,8 @@ import '../../core/storage/settings_backup_service.dart';
 import '../../core/sync/webdav_sync_controller.dart';
 import '../../core/ui/app_toast.dart';
 import '../../core/ui/car_display_layout.dart';
+import '../../core/ui/widgets/app_dialog.dart';
+import '../../core/ui/widgets/app_glass_pill_button.dart';
 import '../equalizer/equalizer_store.dart';
 import '../player/sleep_timer_controller.dart';
 import '../player/widgets/player_sleep_timer_sheet.dart';
@@ -99,7 +101,7 @@ class SettingsPage extends ConsumerWidget {
                               SettingsAction(
                                 icon: Symbols.audio_file,
                                 title: '音源管理',
-                                value: sourceState!.when(
+                                value: sourceState.when(
                                   data: (value) => value.primary == null
                                       ? '未启用音源'
                                       : '已启用 ${value.enabledIds.length} 个 · '
@@ -126,7 +128,7 @@ class SettingsPage extends ConsumerWidget {
                                 key: const ValueKey('webdav-sync-setting'),
                                 icon: Icons.cloud_sync_outlined,
                                 title: 'WebDAV 同步',
-                                value: _webDavSubtitle(webDavState!),
+                                value: _webDavSubtitle(webDavState),
                                 trailing: Symbols.chevron_right,
                                 destination: '/settings/webdav',
                               ),
@@ -272,7 +274,7 @@ class SettingsPage extends ConsumerWidget {
                                 key: const ValueKey('equalizer-setting'),
                                 icon: Icons.graphic_eq_rounded,
                                 title: '均衡器',
-                                value: equalizer!.summary,
+                                value: equalizer.summary,
                                 trailing: Symbols.chevron_right,
                                 destination: '/settings/equalizer',
                               ),
@@ -435,7 +437,11 @@ class SettingsPage extends ConsumerWidget {
                                     spacing: 10,
                                     runSpacing: 8,
                                     children: [
-                                      FilledButton.tonalIcon(
+                                      AppGlassPillButton(
+                                        height: 40,
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 16,
+                                        ),
                                         onPressed: () =>
                                             _resetDownloadDir(context, ref),
                                         icon: VariedIcon.varied(
@@ -444,16 +450,12 @@ class SettingsPage extends ConsumerWidget {
                                           weight: 300,
                                         ),
                                         label: const Text('恢复默认'),
-                                        style: FilledButton.styleFrom(
-                                          minimumSize: const Size(0, 40),
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 20,
-                                            vertical: 10,
-                                          ),
-                                          shape: const StadiumBorder(),
-                                        ),
                                       ),
-                                      FilledButton.tonalIcon(
+                                      AppGlassPillButton(
+                                        height: 40,
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 16,
+                                        ),
                                         onPressed: () =>
                                             _browseDownloadDir(context, ref),
                                         icon: const Icon(
@@ -461,14 +463,6 @@ class SettingsPage extends ConsumerWidget {
                                           size: 18,
                                         ),
                                         label: const Text('浏览U盘'),
-                                        style: FilledButton.styleFrom(
-                                          minimumSize: const Size(0, 40),
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 20,
-                                            vertical: 10,
-                                          ),
-                                          shape: const StadiumBorder(),
-                                        ),
                                       ),
                                     ],
                                   ),
@@ -533,7 +527,11 @@ class SettingsPage extends ConsumerWidget {
                                     spacing: 10,
                                     runSpacing: 8,
                                     children: [
-                                      FilledButton.tonalIcon(
+                                      AppGlassPillButton(
+                                        height: 40,
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 16,
+                                        ),
                                         onPressed: () =>
                                             _resetLocalMusicDir(context, ref),
                                         icon: const Icon(
@@ -541,16 +539,12 @@ class SettingsPage extends ConsumerWidget {
                                           size: 18,
                                         ),
                                         label: const Text('仅扫描下载位置'),
-                                        style: FilledButton.styleFrom(
-                                          minimumSize: const Size(0, 40),
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 20,
-                                            vertical: 10,
-                                          ),
-                                          shape: const StadiumBorder(),
-                                        ),
                                       ),
-                                      FilledButton.tonalIcon(
+                                      AppGlassPillButton(
+                                        height: 40,
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 16,
+                                        ),
                                         onPressed: () =>
                                             _browseLocalMusicDir(context, ref),
                                         icon: const Icon(
@@ -558,14 +552,6 @@ class SettingsPage extends ConsumerWidget {
                                           size: 18,
                                         ),
                                         label: const Text('添加 U 盘文件夹'),
-                                        style: FilledButton.styleFrom(
-                                          minimumSize: const Size(0, 40),
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 20,
-                                            vertical: 10,
-                                          ),
-                                          shape: const StadiumBorder(),
-                                        ),
                                       ),
                                     ],
                                   ),
@@ -835,27 +821,26 @@ class SettingsPage extends ConsumerWidget {
       final backup = service.validateBackup(decoded);
       final sources = backup['musicSources'] as Map?;
       final sourceCount = (sources?['records'] as List?)?.length;
-      final confirmed = await showSettingsDialog<bool>(
+      final confirmed = await showAppDialog<bool>(
         context: context,
-        builder: (dialogContext) => AlertDialog(
-          icon: const Icon(Icons.file_download_outlined),
-          title: const Text('导入应用配置？'),
-          content: Text(
+        builder: (dialogContext) => prism.AlertDialog(
+          title: '导入应用配置？',
+          actions: [
+            prism.TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('取消'),
+            ),
+            prism.TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: const Text('导入'),
+            ),
+          ],
+          child: Text(
             sourceCount == null
                 ? '将恢复应用设置。这份旧版备份不含音源，保留本机现有音源。'
                 : '将恢复应用设置，并用备份中的 $sourceCount 个音源替换本机音源，'
                       '同时恢复启用状态和首选顺序。\n\n请仅导入可信备份，音源脚本可以访问网络。',
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(false),
-              child: const Text('取消'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.of(dialogContext).pop(true),
-              child: const Text('导入'),
-            ),
-          ],
         ),
       );
       if (confirmed != true || !context.mounted) return;
@@ -889,22 +874,20 @@ class SettingsPage extends ConsumerWidget {
     WidgetRef ref,
   ) async {
     if (ref.read(settingsProvider).bluetoothLyricNoticeSeen) return;
-    await showSettingsDialog<void>(
+    await showAppDialog<void>(
       context: context,
-      useRootNavigator: true,
-      builder: (dialogContext) => AlertDialog(
-        icon: const Icon(Icons.directions_car_filled_rounded),
-        title: const Text('蓝牙歌词提示'),
-        content: const Text(
-          '蓝牙歌词通过媒体信息兼容发送，不同车机或蓝牙设备的支持情况可能不同。'
-          '\n\n驾车时请勿操作手机，注意道路安全。',
-        ),
+      builder: (dialogContext) => prism.AlertDialog(
+        title: '蓝牙歌词提示',
         actions: [
-          FilledButton(
+          prism.TextButton(
             onPressed: () => Navigator.of(dialogContext).pop(),
             child: const Text('我知道了'),
           ),
         ],
+        child: const Text(
+          '蓝牙歌词通过媒体信息兼容发送，不同车机或蓝牙设备的支持情况可能不同。'
+          '\n\n驾车时请勿操作手机，注意道路安全。',
+        ),
       ),
     );
     await ref.read(settingsProvider.notifier).markBluetoothLyricNoticeSeen();

@@ -9,6 +9,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/context.dart';
 import 'package:prism_ui/deferred_push.dart';
+import 'package:prism_ui/press_dismiss_barrier.dart';
 import 'package:prism_ui/scroll_behavior.dart';
 import 'package:prism_ui/surface.dart';
 
@@ -162,23 +163,30 @@ class SnapSheetRoute<T> extends PopupRoute<T>
 
   @override
   Widget buildModalBarrier() {
-    void onDismiss() => unawaited(_dismiss());
+    void onDismiss() {
+      // A press starts the dismissal at once; ignore further presses while
+      // the sheet is already on its way out.
+      if (controller?.status == AnimationStatus.reverse) {
+        return;
+      }
+      unawaited(_dismiss());
+    }
+
     final color = barrierColor;
     if (color == null || color.a == 0 || offstage) {
-      return ModalBarrier(
+      return PressDismissBarrier(
         dismissible: barrierDismissible,
         semanticsLabel: barrierLabel,
         barrierSemanticsDismissible: semanticsDismissible,
         onDismiss: onDismiss,
       );
     }
-    return AnimatedModalBarrier(
-      color: animation!.drive(
-        ColorTween(begin: color.withValues(alpha: 0), end: color),
-      ),
+    return PressDismissBarrier(
       dismissible: barrierDismissible,
       semanticsLabel: barrierLabel,
       barrierSemanticsDismissible: semanticsDismissible,
+      color: color,
+      animation: animation,
       onDismiss: onDismiss,
     );
   }

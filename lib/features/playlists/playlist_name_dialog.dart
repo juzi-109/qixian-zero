@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:prism_ui/prism_ui.dart' as prism;
+
+import '../../core/ui/widgets/app_dialog.dart';
 
 Future<String?> showPlaylistNameDialog(
   BuildContext context, {
@@ -6,7 +9,7 @@ Future<String?> showPlaylistNameDialog(
   required String actionLabel,
   String initialValue = '',
 }) async {
-  final result = await showDialog<String>(
+  final result = await showAppDialog<String>(
     context: context,
     builder: (_) => _PlaylistNameDialog(
       title: title,
@@ -57,27 +60,27 @@ class _PlaylistNameDialogState extends State<_PlaylistNameDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      icon: const Icon(Icons.queue_music_rounded),
-      title: Text(widget.title),
-      content: TextField(
-        controller: _controller,
-        autofocus: true,
-        maxLength: 40,
-        textInputAction: TextInputAction.done,
-        decoration: const InputDecoration(
-          labelText: '歌单名称',
-          hintText: '例如：夜晚循环',
-        ),
-        onSubmitted: _submit,
-      ),
+    return prism.AlertDialog(
+      title: widget.title,
+      hasFields: true,
       actions: [
-        TextButton(
+        prism.TextButton(
           onPressed: () => Navigator.of(context).pop(),
           child: const Text('取消'),
         ),
-        FilledButton(onPressed: _submit, child: Text(widget.actionLabel)),
+        prism.TextButton(onPressed: _submit, child: Text(widget.actionLabel)),
       ],
+      child: Semantics(
+        label: '歌单名称',
+        child: prism.TextField(
+          controller: _controller,
+          autofocus: true,
+          maxLength: 40,
+          textInputAction: TextInputAction.done,
+          decoration: const prism.InputDecoration(hintText: '歌单名称，例如：夜晚循环'),
+          onSubmitted: _submit,
+        ),
+      ),
     );
   }
 }

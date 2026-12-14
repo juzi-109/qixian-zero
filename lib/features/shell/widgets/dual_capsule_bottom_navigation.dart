@@ -8,6 +8,7 @@ import 'package:prism_ui/icons/prism_glyphs.dart' as prism_glyphs;
 import '../../../core/ui/music_action_glyphs.dart';
 import '../../../theme/app_motion.dart';
 import '../player_transition.dart';
+import '../recent_index_scope.dart';
 import '../shell_navigation.dart';
 import 'floating_player_bar.dart';
 import 'toolbar_metrics.dart';
@@ -102,8 +103,15 @@ class FloatingCapsuleBottomNavigation extends ConsumerWidget {
                     height: dualCapsulePlayerHeight(context),
                   ),
                 ),
-              FadeTransition(
-                opacity: navOpacity,
+              ValueListenableBuilder<bool>(
+                valueListenable: recentIndexPanelVisible,
+                builder: (context, indexOpen, child) => FadeTransition(
+                  key: const ValueKey('floating-navigation-visibility'),
+                  opacity: indexOpen
+                      ? const AlwaysStoppedAnimation<double>(1)
+                      : navOpacity,
+                  child: child,
+                ),
                 child: Center(
                   child: _FloatingCapsuleNavBar(
                     location: location,

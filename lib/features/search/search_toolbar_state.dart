@@ -31,3 +31,7 @@ final searchToolbarStateProvider = StateProvider<SearchToolbarState>(
 /// Monotonic request token used by global shortcuts to open the network
 /// search view and raise the keyboard, even if the page is already mounted.
 final searchLaunchRequestProvider = StateProvider<int>((ref) => 0);
+
+/// Monotonic request token used by the shell toolbar to leave the discovery
+/// search (results or open search view) when the discovery tab is tapped again.
+final discoverySearchExitRequestProvider = StateProvider<int>((ref) => 0);

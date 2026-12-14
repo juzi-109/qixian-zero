@@ -994,7 +994,9 @@ bool _drawsOffscreen(Layer layer) {
     ClipPathLayer(
       :final clipBehavior,
     ) => clipBehavior == Clip.antiAliasWithSaveLayer,
-    OpacityLayer(:final alpha) => alpha != null && alpha < 255,
+    // An OpacityLayer only fades what is nested in it; the backdrop below
+    // it is still part of the scene and should be captured. Its alpha is
+    // applied to the glass by the scene, so replay skips it.
     ColorFilterLayer() ||
     ImageFilterLayer() ||
     ShaderMaskLayer() ||
@@ -1087,7 +1089,9 @@ class _Replay {
     }
     for (final (index, (layer, _, root)) in _entered.indexed) {
       final clip = layer.describeClipBounds();
-      if (!root && _effectOf(layer) != null ||
+      if (!root &&
+              !entry.ancestors.contains(layer) &&
+              _effectOf(layer) != null ||
           clip != null &&
               !_encloses(
                 MatrixUtils.transformRect(_toHost[index + 1], clip),
@@ -1145,7 +1149,9 @@ class _Replay {
       drawn.addAll(geometry.storage);
       saves++;
     }
-    final effect = root ? null : _effectOf(layer);
+    final effect = root || entry.ancestors.contains(layer)
+        ? null
+        : _effectOf(layer);
     if (effect case (final paint, final key)?) {
       canvas.saveLayer(null, paint);
       drawn
@@ -1229,7 +1235,7 @@ class _Replay {
       :final shader?,
       :final maskRect?,
       :final blendMode?,
-    ) when !root) {
+    ) when !root && !entry.ancestors.contains(layer)) {
       canvas
         ..translate(maskRect.left, maskRect.top)
         ..drawRect(

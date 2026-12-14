@@ -12,6 +12,7 @@ import 'package:prism_ui/input.dart';
 import 'package:prism_ui/liquid_glass.dart';
 import 'package:prism_ui/motion.dart';
 import 'package:prism_ui/navigation_dock.dart';
+import 'package:prism_ui/press_dismiss_barrier.dart';
 import 'package:prism_ui/shape.dart';
 import 'package:prism_ui/surface.dart';
 import 'package:prism_ui/theme_data.dart';
@@ -118,22 +119,23 @@ mixin AlertMotionRouteMixin<T> on PopupRoute<T> {
 
   @override
   Widget buildModalBarrier() {
-    final barrier = ModalBarrier(
+    Widget barrier = PressDismissBarrier(
       dismissible: barrierDismissible,
       semanticsLabel: barrierLabel,
       barrierSemanticsDismissible: semanticsDismissible,
-      onDismiss: onBarrierDismiss,
+      onDismiss: onBarrierDismiss ?? () => navigator?.maybePop(),
     );
     final barrierColor = this.barrierColor;
     if (offstage || barrierColor == null) {
       return barrier;
     }
-    return LiquidGlassVeil(
+    barrier = LiquidGlassVeil(
       color: _spring.drive(
         ColorTween(begin: barrierColor.withValues(alpha: 0), end: barrierColor),
       ),
       child: barrier,
     );
+    return barrier;
   }
 
   @override

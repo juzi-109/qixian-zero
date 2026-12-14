@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../search/search_toolbar_state.dart';
 import 'shell_route_utils.dart';
 import 'player_pull_scope.dart';
+import 'recent_index_scope.dart';
 import 'tab_location_memory.dart';
 import 'widgets/toolbar_metrics.dart';
 
@@ -32,6 +34,7 @@ void navigateShellTo(
   String currentLocation,
   String path,
 ) {
+  closeRecentIndexPanel();
   _dismissTransientRoutes(context);
   if (currentLocation == path) return;
   if (path == '/player') {
@@ -68,6 +71,9 @@ void navigateToShellTab(
   String routeLocation,
   String path,
 ) {
+  // Bottom navigation stays above the full-screen recent index, so tapping any
+  // of its destinations must dismiss the index before switching pages.
+  closeRecentIndexPanel();
   _dismissTransientRoutes(context);
   final targetIndex = toolbarIndexFor(path);
   final switchesTab = toolbarIndexFor(location) != targetIndex;
@@ -79,6 +85,12 @@ void navigateToShellTab(
   final target = switchesTab
       ? (ref.read(tabLocationMemoryProvider)[targetIndex] ?? path)
       : path;
+  if (!switchesTab && path == '/') {
+    // Tapping the discovery tab while already there leaves discovery search.
+    // Returning from another tab keeps the results untouched.
+    ref.read(discoverySearchExitRequestProvider.notifier).state++;
+    return;
+  }
   if (target != routeLocation) {
     context.go(target, extra: switchesTab ? const ShellTabSwitch() : null);
   }

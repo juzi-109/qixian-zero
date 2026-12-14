@@ -18,6 +18,7 @@ import 'online_playlist_updater.dart';
 import 'playlist_cover_resolver.dart';
 import 'playlist_name_dialog.dart';
 import 'playlist_models.dart';
+import '../../core/ui/widgets/app_dialog.dart';
 import 'playlist_store.dart';
 import 'widgets/playlist_artwork.dart';
 import 'widgets/playlist_management_menu.dart';
@@ -269,22 +270,22 @@ class _PlaylistManagementPageState
     WidgetRef ref,
     LocalPlaylist playlist,
   ) async {
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showAppDialog<bool>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        icon: const Icon(Icons.delete_outline_rounded),
-        title: const Text('删除这个歌单？'),
-        content: Text('“${playlist.name}”会被删除，本地音乐文件和下载记录不会受到影响。'),
+      builder: (dialogContext) => prism.AlertDialog(
+        title: '删除这个歌单？',
+        destructive: true,
         actions: [
-          TextButton(
+          prism.TextButton(
             onPressed: () => Navigator.of(dialogContext).pop(false),
             child: const Text('取消'),
           ),
-          FilledButton(
+          prism.TextButton(
             onPressed: () => Navigator.of(dialogContext).pop(true),
             child: const Text('删除'),
           ),
         ],
+        child: Text('“${playlist.name}”会被删除，本地音乐文件和下载记录不会受到影响。'),
       ),
     );
     if (confirmed != true || !context.mounted) return;

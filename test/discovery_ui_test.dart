@@ -28,6 +28,7 @@ import 'package:cy_shine_music/core/ui/cover_placeholder.dart';
 import 'package:cy_shine_music/core/ui/widgets/prism_environment.dart';
 import 'package:cy_shine_music/core/ui/widgets/spring_artwork_hero.dart';
 import 'package:cy_shine_music/features/discovery/discovery_content.dart';
+import 'package:cy_shine_music/features/discovery/widgets/playlist_preview_dialog.dart';
 import 'package:cy_shine_music/features/discovery/discovery_controller.dart';
 import 'package:cy_shine_music/features/discovery/leaderboards_page.dart';
 import 'package:cy_shine_music/features/discovery/online_playlist_detail_page.dart';
@@ -35,6 +36,7 @@ import 'package:cy_shine_music/features/discovery/widgets/leaderboard_artwork.da
 import 'package:cy_shine_music/features/downloads/download_history_entry.dart';
 import 'package:cy_shine_music/features/player/player_audio_handler.dart';
 import 'package:cy_shine_music/features/player/player_controller.dart';
+import 'package:cy_shine_music/features/player/recent_playlist_store.dart';
 import 'package:cy_shine_music/features/playlists/playlist_store.dart';
 import 'package:cy_shine_music/features/playlists/widgets/immersive_playlist_chrome.dart';
 import 'package:cy_shine_music/features/search/search_controller.dart';
@@ -892,7 +894,7 @@ void main() {
     await tester.longPress(find.byKey(const ValueKey('discovery-card-kw:1')));
     await tester.pumpAndSettle();
 
-    expect(find.byType(Dialog), findsOneWidget);
+    expect(find.byType(PlaylistPreviewDialog), findsOneWidget);
     expect(find.text('预览歌曲 1'), findsOneWidget);
     expect(find.text('预览歌曲 8'), findsOneWidget);
     expect(find.text('预览歌曲 9'), findsNothing);
@@ -1398,6 +1400,7 @@ class _RecordingPlayerController extends PlayerController {
     DownloadHistoryEntry entry,
     List<DownloadHistoryEntry> queue, {
     String? playlistId,
+    RecentPlayedPlaylist? recentPlaylist,
   }) async {
     playedEntry = entry;
     playedQueue = List<DownloadHistoryEntry>.of(queue);

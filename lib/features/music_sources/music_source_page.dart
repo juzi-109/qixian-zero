@@ -5,7 +5,9 @@ import 'dart:io';
 import 'package:dio/dio.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import '../../core/ui/widgets/app_glass_pill_button.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:prism_ui/prism_ui.dart' as prism;
 
 import '../../core/api/api_client.dart';
 import '../../core/music_sources/music_source_controller.dart';
@@ -306,19 +308,20 @@ class _MusicSourcePageState extends ConsumerState<MusicSourcePage> {
   Future<void> _delete(MusicSourceRecord record) async {
     final confirmed = await showSettingsDialog<bool>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('删除音源'),
-        content: Text('确定删除「${record.name}」吗？'),
+      builder: (dialogContext) => prism.AlertDialog(
+        title: '删除音源',
+        destructive: true,
         actions: [
-          TextButton(
+          prism.TextButton(
             onPressed: () => Navigator.of(dialogContext).pop(false),
             child: const Text('取消'),
           ),
-          FilledButton(
+          prism.TextButton(
             onPressed: () => Navigator.of(dialogContext).pop(true),
             child: const Text('删除'),
           ),
         ],
+        child: Text('确定删除「${record.name}」吗？'),
       ),
     );
     if (confirmed != true) return;
@@ -349,7 +352,9 @@ class _ImportToolbar extends StatelessWidget {
         Expanded(
           child: SizedBox(
             height: 48,
-            child: FilledButton.icon(
+            child: AppGlassPillButton(
+              key: const ValueKey('music-source-local-import'),
+              accent: true,
               onPressed: busy ? null : onFile,
               icon: const Icon(Icons.file_open_rounded, size: 20),
               label: const Text('本地导入'),
@@ -360,7 +365,8 @@ class _ImportToolbar extends StatelessWidget {
         Expanded(
           child: SizedBox(
             height: 48,
-            child: OutlinedButton.icon(
+            child: AppGlassPillButton(
+              key: const ValueKey('music-source-url-import'),
               onPressed: busy ? null : onUrl,
               icon: const Icon(Icons.link_rounded, size: 20),
               label: const Text('URL 导入'),

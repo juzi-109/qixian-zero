@@ -15,6 +15,8 @@ import 'package:cy_shine_music/features/player/player_audio_handler.dart';
 import 'package:cy_shine_music/features/player/player_controller.dart';
 import 'package:cy_shine_music/features/player/lyric_parser.dart';
 import 'package:cy_shine_music/features/player/player_page.dart';
+import 'package:cy_shine_music/features/player/player_launch_request.dart';
+import 'package:cy_shine_music/features/downloads/download_history_entry.dart';
 import 'package:cy_shine_music/features/player/widgets/album_cluster.dart';
 import 'package:cy_shine_music/features/player/widgets/karaoke_line_text.dart';
 import 'package:cy_shine_music/features/player/widgets/karaoke_lyrics_view.dart';
@@ -65,6 +67,60 @@ void main() {
     expect(player.returnLocation, '/settings/sources');
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'programmatic queue launch starts at the active row without a scroll race',
+    (tester) async {
+      final controller = await _pumpPlayer(
+        tester,
+        size: const Size(390, 844),
+        track: const PlayerTrack(
+          id: 'tx:remote-song',
+          kind: PlayerTrackKind.remote,
+          title: '当前歌曲',
+          artist: '歌手',
+          album: '专辑',
+          sourceLabel: 'QQ',
+          qualityLabel: '320k',
+          remoteUrl: 'https://audio.example/remote-song.mp3',
+        ),
+      );
+      final queue = [
+        for (var index = 0; index < 60; index++)
+          DownloadHistoryEntry(
+            id: 'entry-$index',
+            musicId: 'song-$index',
+            name: '歌曲 $index',
+            singer: '歌手',
+            albumName: '专辑',
+            sourceCode: MusicSource.tx.code,
+            qualityCode: Quality.k320.code,
+            status: DownloadHistoryStatus.completed,
+            createdAt: DateTime(2026),
+          ),
+      ];
+      final current = controller.state;
+      controller.setStateForTest(
+        current.copyWith(queue: queue, queueIndex: 55),
+      );
+      await tester.pump();
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(PlayerPage)),
+      );
+      container.read(playerLaunchRequestProvider.notifier).state =
+          nextPlayerLaunchRequest(PlayerLaunchPage.queue);
+      await tester.pump();
+      for (var index = 0; index < 12; index++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+
+      final list = tester.widget<ListView>(
+        find.byKey(const ValueKey('player-loop-queue-list')),
+      );
+      expect(list.controller!.offset, greaterThan(1000));
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets(
     'compact remote player moves quality and source into the cover menu',

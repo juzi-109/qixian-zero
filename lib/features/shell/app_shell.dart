@@ -18,7 +18,9 @@ import '../search/search_controller.dart';
 import '../search/search_toolbar_state.dart';
 import '../settings/settings_section.dart';
 import '../songs/songs_toolbar_state.dart';
+import 'gesture_launcher_scope.dart';
 import 'player_pull_scope.dart';
+import 'recent_index_scope.dart';
 import 'player_transition.dart';
 import 'shell_bottom_area.dart';
 import 'shell_route_utils.dart';
@@ -218,6 +220,12 @@ class _AppShellState extends ConsumerState<AppShell>
     // A released dismiss belongs to the underlying page. Only an explicit
     // new pull on the capsule may open the player again during its tail.
     if (fromPlayer && _settleTarget == 0) return;
+    if (!fromPlayer) {
+      // The recent index sits above the player layer, so pulling the capsule
+      // up while the index is open would raise the player underneath it.
+      // Dismiss the index first, matching a tap on the capsule's actions.
+      closeRecentIndexPanel();
+    }
     _pullGeneration++;
     _settleTarget = null;
     _pull.stop();
@@ -358,6 +366,14 @@ class _AppShellState extends ConsumerState<AppShell>
   }
 
   Future<bool> _handleBackButton() async {
+    if (gestureLauncherVisible.value) {
+      closeGestureLauncher();
+      return true;
+    }
+    if (recentIndexPanelVisible.value) {
+      closeRecentIndexPanel();
+      return true;
+    }
     final navigator = Navigator.of(context, rootNavigator: true);
     if (navigator.canPop()) {
       await navigator.maybePop();
@@ -501,15 +517,20 @@ class _AppShellState extends ConsumerState<AppShell>
   /// Scroll notifications from the content area drive the toolbar reveal.
   /// Restored from v1.0.8 and extended: all three navigation modes hide/show
   /// their bottom capsule on vertical scroll, not only singleCapsule.
-  bool _handleToolbarScrollNotification(ScrollNotification notification) {
+  bool _handleToolbarScrollNotification(
+    ScrollNotification notification, {
+    bool fromRecentIndex = false,
+  }) {
     // A player pull owns the toolbar reveal while active — scrolling must not
     // fight it.
     if (_pullActive || _settleTarget == 0) return false;
 
     final songsBatchMode =
+        !fromRecentIndex &&
         isSongsLibraryLocation(widget.location) &&
         ref.read(songsToolbarStateProvider).batchMode;
     final playlistBatchMode =
+        !fromRecentIndex &&
         isPlaylistDetailLocation(widget.location) &&
         ref.read(playlistDetailToolbarStateProvider).batchMode;
     if (!ref.read(shellToolbarVisibleProvider) ||
@@ -525,11 +546,12 @@ class _AppShellState extends ConsumerState<AppShell>
     // pager, search category area). Only accept the outermost vertical list to
     // avoid inner lists toggling the bar.
     final maxScrollDepth =
-        widget.location == '/' &&
+        !fromRecentIndex &&
+            widget.location == '/' &&
             !ref.read(searchControllerProvider).isSearchActive
         ? 1
         : 0;
-    if (widget.location == '/player' ||
+    if ((!fromRecentIndex && widget.location == '/player') ||
         notification.depth > maxScrollDepth ||
         notification.metrics.axis != Axis.vertical) {
       return false;
@@ -558,6 +580,16 @@ class _AppShellState extends ConsumerState<AppShell>
       _finishToolbarScrollSequence();
     }
     return false;
+  }
+
+  /// The full-screen recent index lives above the page content, so its list
+  /// scroll notifications bypass the shell's content listener. Forward them so
+  /// the bottom controls hide/show with the index list just like a page.
+  bool _handleRecentIndexScrollNotification(ScrollNotification notification) {
+    return _handleToolbarScrollNotification(
+      notification,
+      fromRecentIndex: true,
+    );
   }
 
   void _finishToolbarScrollSequence() {
@@ -766,6 +798,26 @@ class _AppShellState extends ConsumerState<AppShell>
                       ),
                     ),
                   _buildPlayerLayer(isPlayer),
+                  // The shared flight artwork belongs with the player layer.
+                  // Keep it below the recent index and bottom controls so a
+                  // quick edge swipe during a cover flight never paints the
+                  // cover on top of the index overlay.
+                  _buildSharedCoverLayer(),
+                  // Full-screen recent index sits above pages and the player,
+                  // but below every navigation mode's bottom controls.
+                  Positioned.fill(
+                    key: const ValueKey('shell-recent-index'),
+                    child: Listener(
+                      behavior: HitTestBehavior.translucent,
+                      onPointerUp: (_) => _finishToolbarScrollSequence(),
+                      onPointerCancel: (_) => _finishToolbarScrollSequence(),
+                      child: RecentIndexScope(
+                        onScrollNotification:
+                            _handleRecentIndexScrollNotification,
+                        child: const SizedBox.expand(),
+                      ),
+                    ),
+                  ),
                   Positioned(
                     key: const ValueKey('shell-toolbar'),
                     left: 0,
@@ -811,7 +863,6 @@ class _AppShellState extends ConsumerState<AppShell>
                       },
                     ),
                   ),
-                  _buildSharedCoverLayer(),
                 ],
               ),
             ),

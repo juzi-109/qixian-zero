@@ -3,9 +3,11 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:prism_ui/prism_ui.dart' as prism;
 
 import '../../../core/models/playlist_summary.dart';
 import '../../../core/ui/container_transform.dart';
+import '../../../core/ui/widgets/app_glass_dialog_surface.dart';
 import '../../../core/ui/widgets/app_navigation_button.dart';
 import '../discovery_controller.dart';
 import 'discovery_helpers.dart';
@@ -36,11 +38,11 @@ class PlaylistPreviewDialog extends ConsumerWidget {
     if (creator != null) metadata.add(creator);
     if (trackCount != null) metadata.add('$trackCount 首');
     final scheme = Theme.of(context).colorScheme;
-    return Dialog(
-      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 28),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 460, maxHeight: 650),
-        child: Column(
+    return AppGlassDialogSurface(
+      maxWidth: 460,
+      maxHeight: 650,
+      inset: const EdgeInsets.symmetric(horizontal: 20, vertical: 28),
+      child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             Padding(
@@ -130,11 +132,18 @@ class PlaylistPreviewDialog extends ConsumerWidget {
                           textAlign: TextAlign.center,
                         ),
                         const SizedBox(height: 12),
-                        IconButton.filledTonal(
-                          tooltip: '重试',
-                          onPressed: () =>
-                              ref.invalidate(onlinePlaylistDetailProvider(key)),
-                          icon: const Icon(Icons.refresh_rounded),
+                        prism.TonalButtonTheme(
+                          size: prism.TonalButtonSize.section,
+                          glass: prism.LiquidGlassScope.of(context),
+                          child: prism.ElasticPress(
+                            child: prism.IconButton(
+                              tooltip: '重试',
+                              onPressed: () => ref.invalidate(
+                                onlinePlaylistDetailProvider(key),
+                              ),
+                              icon: const Icon(Icons.refresh_rounded),
+                            ),
+                          ),
                         ),
                       ],
                     ),
@@ -142,7 +151,7 @@ class PlaylistPreviewDialog extends ConsumerWidget {
                 ),
                 data: (playlist) => ListView.separated(
                   shrinkWrap: true,
-                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  padding: const EdgeInsets.symmetric(vertical: 4),
                   itemCount: math.min(8, playlist.tracks.length),
                   separatorBuilder: (_, _) => Divider(
                     height: 1,
@@ -151,9 +160,20 @@ class PlaylistPreviewDialog extends ConsumerWidget {
                   ),
                   itemBuilder: (context, index) {
                     final music = playlist.tracks[index];
-                    return ListTile(
-                      dense: true,
-                      minTileHeight: 48,
+                    return prism.DecorationListItem(
+                      minVerticalPadding: 4,
+                      horizontalTitleGap: 10,
+                      contentPadding: const EdgeInsets.only(left: 12, right: 14),
+                      title: Text(
+                        music.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      subtitle: Text(
+                        music.singer,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                       leading: SizedBox(
                         width: 28,
                         child: Center(
@@ -166,16 +186,6 @@ class PlaylistPreviewDialog extends ConsumerWidget {
                           ),
                         ),
                       ),
-                      title: Text(
-                        music.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      subtitle: Text(
-                        music.singer,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
                     );
                   },
                 ),
@@ -185,22 +195,30 @@ class PlaylistPreviewDialog extends ConsumerWidget {
               padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
               child: SizedBox(
                 width: double.infinity,
-                child: FilledButton.icon(
-                  onPressed: () {
-                    Navigator.of(context).pop();
-                    context.push(
-                      discoveryPlaylistDetailPath(summary),
-                      extra: ContainerTransformExtra(summary, origin: origin),
-                    );
-                  },
-                  icon: const Icon(Icons.open_in_new_rounded),
-                  label: const Text('查看完整歌单'),
+                child: prism.TonalButtonTheme(
+                  size: prism.TonalButtonSize.section,
+                  glass: prism.LiquidGlassScope.of(context),
+                  child: prism.ElasticPress(
+                    child: prism.FilledButton.icon(
+                      onPressed: () {
+                        Navigator.of(context).pop();
+                        context.push(
+                          discoveryPlaylistDetailPath(summary),
+                          extra: ContainerTransformExtra(
+                            summary,
+                            origin: origin,
+                          ),
+                        );
+                      },
+                      icon: const Icon(Icons.open_in_new_rounded),
+                      label: const Text('查看完整歌单'),
+                    ),
+                  ),
                 ),
               ),
             ),
           ],
         ),
-      ),
     );
   }
 }

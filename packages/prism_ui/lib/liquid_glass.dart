@@ -1356,6 +1356,8 @@ class _LiquidGlassLayer extends Layer {
 
   ui.Picture? _frost;
   (Rect, BorderRadius, Path?, LiquidGlassStyle, LiquidGlassRim?)? _frostKey;
+  ui.Picture? _flatFrost;
+  (Rect, BorderRadius, Path?, LiquidGlassStyle, LiquidGlassRim?)? _flatFrostKey;
 
   int _capturedPass = -1;
   ui.Picture? _captured;
@@ -1368,6 +1370,7 @@ class _LiquidGlassLayer extends Layer {
   @override
   void dispose() {
     _frost?.dispose();
+    _flatFrost?.dispose();
     _dropCaptured();
     super.dispose();
   }
@@ -1384,7 +1387,60 @@ class _LiquidGlassLayer extends Layer {
       return;
     }
     _dropCaptured();
-    _addFrost(builder);
+    if (_underFlat) {
+      _addFlat(builder);
+    } else {
+      _addFrost(builder);
+    }
+  }
+
+  /// Whether a [LiquidGlassFlat] above the pane holds it out of captures.
+  bool get _underFlat {
+    for (Layer? layer = parent; layer != null; layer = layer.parent) {
+      if (layer is _LiquidGlassFlatLayer) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /// Stands in for the capture with the scene's own backdrop blur, clipped
+  /// to the pane, so flat panes still read what is behind them instead of
+  /// flashing the opaque tint of [_addFrost].
+  void _addFlat(ui.SceneBuilder builder) {
+    final key = (rect, corners, outline, style, rim);
+    if (_flatFrost == null || key != _flatFrostKey) {
+      _flatFrost?.dispose();
+      _flatFrost = _paintFrost(overCapture: true);
+      _flatFrostKey = key;
+    }
+    final sigma = style.haze > 0 ? style.hazeBlur : style.blur;
+    if (outline case final outline?) {
+      builder.pushClipPath(outline);
+    } else {
+      builder.pushClipRSuperellipse(corners.toRSuperellipse(rect));
+    }
+    if (sigma > 0) {
+      ui.ImageFilter filter = ui.ImageFilter.blur(
+        sigmaX: sigma,
+        sigmaY: sigma,
+        tileMode: TileMode.clamp,
+      );
+      if (style.saturation != 1 || style.brightness != 1) {
+        filter = ui.ImageFilter.compose(
+          outer: ui.ColorFilter.matrix(
+            _optics(style.saturation, style.brightness),
+          ),
+          inner: filter,
+        );
+      }
+      builder.pushBackdropFilter(filter);
+    }
+    builder.addPicture(Offset.zero, _flatFrost!);
+    if (sigma > 0) {
+      builder.pop();
+    }
+    builder.pop();
   }
 
   /// The uniforms from the pane's shape on, after where it and its texture
@@ -1574,9 +1630,9 @@ class _LiquidGlassLayer extends Layer {
     _captured = captured;
   }
 
-  ui.Picture _paintFrost() {
+  ui.Picture _paintFrost({bool overCapture = false}) {
     final recorder = ui.PictureRecorder();
-    _drawFrost(Canvas(recorder));
+    _drawFrost(Canvas(recorder), overCapture: overCapture);
     return recorder.endRecording();
   }
 

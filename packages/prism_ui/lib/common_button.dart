@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'dart:ui' show clampDouble, lerpDouble;
 
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/card_surface.dart';
 import 'package:prism_ui/press_surface.dart';
@@ -587,6 +588,7 @@ class _StyledButton extends StatefulWidget {
 
 class _StyledButtonState extends State<_StyledButton> {
   final _states = WidgetStatesController();
+  bool _syncingStates = false;
 
   @override
   void initState() {
@@ -608,12 +610,26 @@ class _StyledButtonState extends State<_StyledButton> {
   }
 
   void _syncStates() {
+    // A widget update rebuilds this button anyway; notifying the state
+    // listener here would mark the element dirty while it is being rebuilt.
+    _syncingStates = true;
     _states
       ..update(WidgetState.disabled, widget.onPressed == null)
       ..update(WidgetState.selected, widget.selected);
+    _syncingStates = false;
   }
 
-  void _handleStates() => setState(() {});
+  void _handleStates() {
+    if (_syncingStates) return;
+    if (SchedulerBinding.instance.schedulerPhase ==
+        SchedulerPhase.persistentCallbacks) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) setState(() {});
+      });
+      return;
+    }
+    setState(() {});
+  }
 
   T? _resolve<T>(T? Function(ButtonStyle? style) property) =>
       property(widget.style) ??

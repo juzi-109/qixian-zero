@@ -187,6 +187,9 @@ class _SearchPageState extends ConsumerState<SearchPage> {
     ref.listen<int>(searchLaunchRequestProvider, (_, request) {
       _openRequestedSearch(request);
     });
+    ref.listen<int>(discoverySearchExitRequestProvider, (_, _) {
+      _exitDiscoverySearchFromTab();
+    });
     final state = ref.watch(searchControllerProvider);
     _syncCategoryDirection(state.category);
     final platformButtonOnLeft = ref.watch(
@@ -389,6 +392,22 @@ class _SearchPageState extends ConsumerState<SearchPage> {
     _dismissSearchErrorToast();
     ref.read(searchControllerProvider.notifier).resetToDiscovery();
     _releaseSearchFocus();
+  }
+
+  /// Tapping the discovery tab while already on it leaves search. If only the
+  /// search view overlay is open (no results yet), just dismiss the overlay;
+  /// otherwise clear the active search and return to discovery content.
+  void _exitDiscoverySearchFromTab() {
+    if (!mounted) return;
+    final active = ref.read(searchControllerProvider).isSearchActive;
+    if (!active) {
+      if (_controller.isAttached && _controller.isOpen) {
+        _controller.closeView(_controller.text);
+        _releaseSearchFocus();
+      }
+      return;
+    }
+    _returnToDiscovery();
   }
 
   void _syncToolbarState(SearchState state) {

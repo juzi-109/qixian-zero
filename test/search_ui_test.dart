@@ -100,6 +100,138 @@ void main() {
     },
   );
 
+  testWidgets('tapping the discovery tab again exits active search results', (
+    tester,
+  ) async {
+    await _usePhoneViewport(tester);
+    final prefs = await SharedPreferences.getInstance();
+    final audioHandler = PlayerAudioHandler();
+    final container = ProviderContainer(
+      overrides: [
+        sharedPreferencesProvider.overrideWithValue(prefs),
+        searchControllerProvider.overrideWith(_TestSearchController.new),
+        playerAudioHandlerProvider.overrideWithValue(audioHandler),
+      ],
+    );
+    final router = createAppRouter(initialLocation: '/');
+    addTearDown(() {
+      router.dispose();
+      container.dispose();
+      unawaited(audioHandler.disposeHandler());
+    });
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp.router(
+          builder: buildPrismTestEnvironment,
+          debugShowCheckedModeBanner: false,
+          theme: _testTheme(),
+          routerConfig: router,
+        ),
+      ),
+    );
+    await _pumpUi(tester);
+    expect(find.byType(SearchResultTile), findsWidgets);
+
+    await tester.tap(
+      find.descendant(
+        of: find.byType(NavigationBar),
+        matching: find.text('发现'),
+      ),
+    );
+    await _pumpUi(tester);
+    expect(container.read(searchControllerProvider).isSearchActive, isFalse);
+    expect(find.byType(SearchResultTile), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('returning to discovery from another tab keeps search results', (
+    tester,
+  ) async {
+    await _usePhoneViewport(tester);
+    final prefs = await SharedPreferences.getInstance();
+    final audioHandler = PlayerAudioHandler();
+    final container = ProviderContainer(
+      overrides: [
+        sharedPreferencesProvider.overrideWithValue(prefs),
+        searchControllerProvider.overrideWith(_TestSearchController.new),
+        playerAudioHandlerProvider.overrideWithValue(audioHandler),
+      ],
+    );
+    final router = createAppRouter(initialLocation: '/');
+    addTearDown(() {
+      router.dispose();
+      container.dispose();
+      unawaited(audioHandler.disposeHandler());
+    });
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp.router(
+          builder: buildPrismTestEnvironment,
+          debugShowCheckedModeBanner: false,
+          theme: _testTheme(),
+          routerConfig: router,
+        ),
+      ),
+    );
+    await _pumpUi(tester);
+    expect(find.byType(SearchResultTile), findsWidgets);
+
+    final nav = find.byType(NavigationBar);
+    await tester.tap(
+      find.descendant(of: nav, matching: find.text('歌曲')),
+    );
+    await _pumpUi(tester);
+    await tester.tap(
+      find.descendant(of: nav, matching: find.text('发现')),
+    );
+    await _pumpUi(tester);
+
+    expect(container.read(searchControllerProvider).isSearchActive, isTrue);
+    expect(find.byType(SearchResultTile), findsWidgets);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('dragging the blank area outside search view dismisses it', (
+    tester,
+  ) async {
+    await _usePhoneViewport(tester);
+    final prefs = await SharedPreferences.getInstance();
+    final container = ProviderContainer(
+      overrides: [
+        sharedPreferencesProvider.overrideWithValue(prefs),
+        searchControllerProvider.overrideWith(_TestSearchController.new),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    await tester.pumpWidget(
+      _testAppWithContainer(container, const SearchPage()),
+    );
+    await _pumpUi(tester);
+    expect(find.byType(SearchBar), findsOneWidget);
+
+    await tester.tap(find.byType(SearchBar));
+    await _pumpUi(tester);
+    expect(find.byType(SearchBar), findsNWidgets(2));
+
+    // Blank area under the search panel; a drag here should dismiss the view.
+    final blankGesture = await tester.startGesture(
+      const Offset(195, 780),
+      pointer: 55,
+    );
+    await blankGesture.moveBy(const Offset(0, -60));
+    await tester.pump(const Duration(milliseconds: 50));
+    await blankGesture.up();
+    await _pumpUi(tester);
+
+    expect(find.byType(SearchBar), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets(
     'search result adds online music to a playlist and deduplicates',
     (tester) async {
@@ -197,7 +329,9 @@ void main() {
       await _pumpUi(tester);
 
       expect(tester.getSize(find.byType(NavigationBar)).width, 1280);
-      final fabRect = tester.getRect(find.byType(FloatingActionButton));
+      final fabRect = tester.getRect(
+        find.byKey(const ValueKey('search-paging-fab')),
+      );
       final menuRect = tester.getRect(find.byType(SongActionsMenu).last);
       expect(fabRect.right, lessThan(menuRect.left));
       expect(tester.takeException(), isNull);

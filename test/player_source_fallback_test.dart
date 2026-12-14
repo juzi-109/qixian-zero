@@ -601,6 +601,23 @@ void main() {
     },
   );
 
+  test('resume starts paused playback and is a no-op while playing', () async {
+    final harness = await _Harness.create(loadFailures: 0);
+    addTearDown(harness.dispose);
+    await harness.controller.playFromMusic(_music());
+    final playsAfterLoad = harness.audio.playCount;
+    expect(harness.audio.playing, isTrue);
+
+    await harness.controller.resume();
+    expect(harness.audio.playCount, playsAfterLoad);
+
+    await harness.controller.toggle();
+    expect(harness.audio.playing, isFalse);
+    await harness.controller.resume();
+    expect(harness.audio.playing, isTrue);
+    expect(harness.audio.playCount, playsAfterLoad + 1);
+  });
+
   test('a playback error retries only sources not already attempted', () async {
     final harness = await _Harness.create(loadFailures: 0);
     addTearDown(harness.dispose);

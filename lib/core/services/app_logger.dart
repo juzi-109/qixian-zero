@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:developer' as developer;
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
@@ -383,17 +384,43 @@ class AppLogger {
       final lines = <String>[];
       final file = _file;
       if (file != null && await file.exists()) {
-        lines.addAll(await file.readAsLines());
+        lines.addAll(await _readTailLines(file));
       }
       final crashFile = _crashFile;
       if (crashFile != null && await crashFile.exists()) {
-        lines.addAll(await crashFile.readAsLines());
+        lines.addAll(await _readTailLines(crashFile));
       }
       if (lines.isEmpty) return _tail(_recent, limit);
       lines.sort();
       return _tail(lines, limit);
     } catch (_) {
       return _tail(_recent, limit);
+    }
+  }
+
+  // Logs can grow close to 1 MiB; only decode the tail that the console shows
+  // so opening it does not stall a frame on the UI isolate.
+  static Future<List<String>> _readTailLines(File file) async {
+    final length = await file.length();
+    if (length <= 0) return const [];
+    const maxTailBytes = 256 * 1024;
+    final start = math.max(0, length - maxTailBytes);
+    final reader = await file.open();
+    try {
+      await reader.setPosition(start);
+      final bytes = await reader.read(length - start);
+      var text = utf8.decode(bytes, allowMalformed: true);
+      if (start > 0) {
+        final firstBreak = text.indexOf('\n');
+        text = firstBreak >= 0 ? text.substring(firstBreak + 1) : '';
+      }
+      if (text.isEmpty) return const [];
+      return text
+          .split('\n')
+          .where((line) => line.isNotEmpty)
+          .toList(growable: false);
+    } finally {
+      await reader.close();
     }
   }
 

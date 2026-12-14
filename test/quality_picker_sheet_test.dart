@@ -2,6 +2,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:prism_ui/prism_ui.dart' as prism;
 
 import 'package:cy_shine_music/core/models/download_capabilities.dart';
 import 'package:cy_shine_music/core/models/enums.dart';
@@ -10,6 +11,8 @@ import 'package:cy_shine_music/core/music_sources/music_source_controller.dart';
 import 'package:cy_shine_music/core/services/download_service.dart';
 import 'package:cy_shine_music/features/music_sources/music_source_action_guard.dart';
 import 'package:cy_shine_music/features/search/widgets/quality_picker_sheet.dart';
+
+import 'helpers/prism_test_environment.dart';
 
 void main() {
   testWidgets('download picker uses immediate per-track quality sizes', (
@@ -35,6 +38,7 @@ void main() {
           ),
         ],
         child: MaterialApp(
+          builder: buildPrismTestEnvironment,
           home: Builder(
             builder: (context) => Scaffold(
               body: FilledButton(
@@ -56,7 +60,7 @@ void main() {
     expect(find.text('128k · 3 MB'), findsOneWidget);
     expect(
       tester
-          .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'hires · 48 MB'))
+          .widget<prism.Chip>(find.widgetWithText(prism.Chip, 'hires · 48 MB'))
           .selected,
       isTrue,
     );
@@ -86,6 +90,7 @@ void main() {
             ),
           ],
           child: MaterialApp(
+            builder: buildPrismTestEnvironment,
             home: Builder(
               builder: (context) => Scaffold(
                 body: FilledButton(
@@ -107,8 +112,8 @@ void main() {
       expect(find.text(Quality.hires.code), findsOneWidget);
       expect(
         tester
-            .widget<ChoiceChip>(
-              find.widgetWithText(ChoiceChip, Quality.hires.code),
+            .widget<prism.Chip>(
+              find.widgetWithText(prism.Chip, Quality.hires.code),
             )
             .selected,
         isTrue,
@@ -128,6 +133,7 @@ void main() {
           ),
         ],
         child: MaterialApp(
+          builder: buildPrismTestEnvironment,
           home: Builder(
             builder: (context) => Scaffold(
               body: FilledButton(

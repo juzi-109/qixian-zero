@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:prism_ui/prism_ui.dart' as prism;
+
 import '../../../core/storage/settings_store.dart';
+import '../../../core/ui/widgets/app_glass_pill_button.dart';
 import '../../../theme/app_motion.dart';
 import '../../search/search_toolbar_state.dart';
 import '../shell_bottom_area.dart';
@@ -63,10 +66,8 @@ class _SearchPagingFabLayerState extends ConsumerState<SearchPagingFabLayer> {
       children: [
         if (_expanded)
           Positioned.fill(
-            child: GestureDetector(
-              behavior: HitTestBehavior.translucent,
-              onTap: () => _setExpanded(false),
-              child: const SizedBox.expand(),
+            child: prism.PressDismissBarrier(
+              onDismiss: () => _setExpanded(false),
             ),
           ),
         SafeArea(
@@ -150,13 +151,10 @@ class _SearchPagingFabMenu extends StatelessWidget {
               : const SizedBox.shrink(key: ValueKey('paging-fab-menu-closed')),
         ),
         const SizedBox(height: 10),
-        FloatingActionButton.extended(
-          heroTag: 'search-paging-fab',
+        AppGlassPillButton(
+          key: const ValueKey('search-paging-fab'),
+          accent: true,
           tooltip: expanded ? '收起翻页菜单' : '展开翻页菜单',
-          elevation: 3,
-          highlightElevation: 4,
-          backgroundColor: scheme.primary,
-          foregroundColor: scheme.onPrimary,
           icon: AnimatedSwitcher(
             duration: AppMotion.short,
             child: state.loading
@@ -175,10 +173,7 @@ class _SearchPagingFabMenu extends StatelessWidget {
                     key: ValueKey(expanded),
                   ),
           ),
-          label: Text(
-            '第 ${state.page} 页',
-            style: const TextStyle(fontWeight: FontWeight.w600),
-          ),
+          label: Text('第 ${state.page} 页'),
           onPressed: onToggle,
         ),
       ],

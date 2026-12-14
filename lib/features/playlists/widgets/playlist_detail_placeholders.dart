@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../core/ui/widgets/app_glass_pill_button.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../shell/shell_bottom_area.dart';
@@ -51,7 +52,7 @@ class MissingPlaylist extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Center(
-      child: FilledButton.tonalIcon(
+      child: AppGlassPillButton(
         onPressed: () => context.go('/playlists'),
         icon: const Icon(Icons.queue_music_rounded),
         label: const Text('前往歌单管理'),

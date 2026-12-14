@@ -4,6 +4,7 @@ import 'package:cy_shine_music/core/music_sources/music_source_controller.dart';
 import 'package:cy_shine_music/core/music_sources/music_source_store.dart';
 import 'package:cy_shine_music/core/services/storage_browser_service.dart';
 import 'package:cy_shine_music/core/storage/settings_store.dart';
+import 'package:cy_shine_music/core/ui/widgets/app_glass_pill_button.dart';
 import 'package:cy_shine_music/features/music_sources/music_source_page.dart';
 import 'package:cy_shine_music/features/settings/widgets/storage_folder_picker_sheet.dart';
 import 'package:cy_shine_music/features/shell/shell_toolbar_visibility.dart';
@@ -192,7 +193,9 @@ void main() {
       expect(container.read(shellToolbarVisibleProvider), isTrue);
       expect(
         tester
-            .widget<FilledButton>(find.widgetWithText(FilledButton, '本地导入'))
+            .widget<AppGlassPillButton>(
+              find.byKey(const ValueKey('music-source-local-import')),
+            )
             .onPressed,
         isNotNull,
       );

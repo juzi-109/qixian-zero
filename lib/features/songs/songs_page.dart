@@ -15,6 +15,7 @@ import '../../core/storage/settings_store.dart';
 import '../../core/ui/app_scrollbar.dart';
 import '../../core/ui/app_toast.dart';
 import '../../core/ui/app_refresh_indicator.dart';
+import '../../core/ui/widgets/app_glass_pill_button.dart';
 import '../../theme/app_motion.dart';
 import '../downloads/download_history_store.dart';
 import '../music_sources/music_source_action_guard.dart';
@@ -1237,13 +1238,13 @@ class _SongsPageState extends ConsumerState<SongsPage> {
             Positioned(
               right: 18,
               bottom: ShellBottomArea.contentPadding(context, 88),
-              child: FloatingActionButton.small(
+              child: AppGlassPillButton(
                 key: const ValueKey('songs-locate-current'),
-                heroTag: null,
                 tooltip: '定位当前歌曲',
-                elevation: 3,
+                icon: const Icon(Icons.my_location_rounded, size: 22),
+                minWidth: 48,
+                padding: EdgeInsets.zero,
                 onPressed: () => unawaited(_locateCurrentSong()),
-                child: const Icon(Icons.my_location_rounded, size: 22),
               ),
             ),
         ],

@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:prism_ui/prism_ui.dart' as prism;
+
 
 import 'seed_swatch_row.dart';
 import 'settings_style.dart';
@@ -56,14 +58,19 @@ class ThemeSeedRow extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 12),
-            FilledButton.tonalIcon(
-              onPressed: onCustomize,
-              icon: const Icon(Icons.palette_outlined, size: 18),
-              label: const Text('调色'),
-              style: FilledButton.styleFrom(
-                minimumSize: const Size(0, 40),
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                shape: const StadiumBorder(),
+            prism.TonalButtonTheme(
+              size: prism.TonalButtonSize.section,
+              glass: prism.LiquidGlassScope.of(context),
+              child: prism.ElasticPress(
+                child: prism.FilledButton.icon(
+                  onPressed: onCustomize,
+                  icon: const Icon(Icons.palette_outlined, size: 18),
+                  label: const Text('调色'),
+                  style: const prism.ButtonStyle(
+                    minimumSize: Size(0, 40),
+                    padding: EdgeInsets.symmetric(horizontal: 16),
+                  ),
+                ),
               ),
             ),
           ],
@@ -152,7 +159,7 @@ class DynamicColorRow extends StatelessWidget {
           ),
         ),
         const SizedBox(width: 12),
-        Switch(value: value, onChanged: onChanged),
+        prism.Switch(value: value, onChanged: onChanged),
       ],
     );
   }

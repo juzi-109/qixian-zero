@@ -2,6 +2,7 @@ import '../settings/widgets/settings_sheet.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:prism_ui/prism_ui.dart' as prism;
 
 Future<String?> showMusicSourceUrlDialog(BuildContext context) async {
   final disposed = Completer<void>();
@@ -38,29 +39,17 @@ class _MusicSourceUrlDialogState extends State<_MusicSourceUrlDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      icon: const Icon(Icons.link_rounded),
-      title: const Text('从 URL 导入音源'),
-      content: TextField(
-        controller: _controller,
-        autofocus: true,
-        keyboardType: TextInputType.url,
-        decoration: const InputDecoration(
-          labelText: '脚本地址',
-          hintText: 'https://example.com/music-source.js',
-        ),
-        onSubmitted: (value) {
-          if (_isHttpUrl(value)) Navigator.of(context).pop(value.trim());
-        },
-      ),
+    return prism.AlertDialog(
+      title: '从 URL 导入音源',
+      hasFields: true,
       actions: [
-        TextButton(
+        prism.TextButton(
           onPressed: () => Navigator.of(context).pop(),
           child: const Text('取消'),
         ),
         ValueListenableBuilder<TextEditingValue>(
           valueListenable: _controller,
-          builder: (context, value, _) => FilledButton(
+          builder: (context, value, _) => prism.TextButton(
             onPressed: _isHttpUrl(value.text)
                 ? () => Navigator.of(context).pop(value.text.trim())
                 : null,
@@ -68,6 +57,21 @@ class _MusicSourceUrlDialogState extends State<_MusicSourceUrlDialog> {
           ),
         ),
       ],
+      child: Semantics(
+        label: '脚本地址',
+        child: prism.TextField(
+          controller: _controller,
+          autofocus: true,
+          keyboardType: TextInputType.url,
+          decoration: const prism.InputDecoration(
+            hintText: '脚本地址：https://example.com/music-source.js',
+            hintMaxLines: 1,
+          ),
+          onSubmitted: (value) {
+            if (_isHttpUrl(value)) Navigator.of(context).pop(value.trim());
+          },
+        ),
+      ),
     );
   }
 }
@@ -75,20 +79,19 @@ class _MusicSourceUrlDialogState extends State<_MusicSourceUrlDialog> {
 Future<bool> confirmThirdPartySourceRisk(BuildContext context) async {
   return await showSettingsDialog<bool>(
         context: context,
-        builder: (dialogContext) => AlertDialog(
-          icon: const Icon(Icons.security_rounded),
-          title: const Text('运行第三方音源'),
-          content: const Text('音源脚本可以访问网络。请只导入来源可信、内容明确的脚本。'),
+        builder: (dialogContext) => prism.AlertDialog(
+          title: '运行第三方音源',
           actions: [
-            TextButton(
+            prism.TextButton(
               onPressed: () => Navigator.of(dialogContext).pop(false),
               child: const Text('取消'),
             ),
-            FilledButton(
+            prism.TextButton(
               onPressed: () => Navigator.of(dialogContext).pop(true),
               child: const Text('继续导入'),
             ),
           ],
+          child: const Text('音源脚本可以访问网络。请只导入来源可信、内容明确的脚本。'),
         ),
       ) ??
       false;

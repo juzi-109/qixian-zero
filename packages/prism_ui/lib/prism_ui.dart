@@ -56,6 +56,7 @@ export 'page_transition.dart';
 export 'paged_sheet.dart';
 export 'pop_scope.dart';
 export 'popup.dart';
+export 'press_dismiss_barrier.dart';
 export 'press_region.dart';
 export 'press_sparkle.dart';
 export 'press_surface.dart';

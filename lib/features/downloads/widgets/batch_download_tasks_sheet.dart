@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
+import '../../../core/ui/widgets/app_glass_pill_button.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:prism_ui/prism_ui.dart' as prism;
 
 import '../../../core/services/batch_download_controller.dart';
 import '../../../core/ui/configurable_m3e_progress.dart';
 import '../../../core/ui/app_sheet.dart';
+import '../../../core/ui/widgets/app_dialog.dart';
 import '../download_progress.dart';
 
 Future<void> showBatchDownloadTasksSheet(BuildContext context) {
@@ -24,7 +26,9 @@ class BatchDownloadTasksButton extends ConsumerWidget {
     final count = ref.watch(
       batchDownloadProvider.select((tasks) => tasks.length),
     );
-    return FilledButton.tonalIcon(
+    return AppGlassPillButton(
+      height: 40,
+      padding: const EdgeInsets.symmetric(horizontal: 16),
       onPressed: () => showBatchDownloadTasksSheet(context),
       icon: const Icon(Icons.playlist_add_check_rounded, size: 20),
       label: Text(count == 0 ? '全部任务' : '全部任务 · $count'),
@@ -203,21 +207,22 @@ class _BatchTaskCard extends ConsumerWidget {
     BuildContext context,
     BatchDownloadController controller,
   ) async {
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showAppDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('删除下载任务？'),
-        content: const Text('未完成的下载会取消，已下载的音乐和下载记录会保留。'),
+      builder: (context) => prism.AlertDialog(
+        title: '删除下载任务？',
+        destructive: true,
         actions: [
           prism.TextButton(
             onPressed: () => Navigator.pop(context, false),
             child: const Text('取消'),
           ),
-          prism.FilledButton(
+          prism.TextButton(
             onPressed: () => Navigator.pop(context, true),
             child: const Text('删除任务'),
           ),
         ],
+        child: const Text('未完成的下载会取消，已下载的音乐和下载记录会保留。'),
       ),
     );
     if (confirmed == true) controller.remove(task.id);

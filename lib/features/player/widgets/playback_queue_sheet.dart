@@ -175,15 +175,11 @@ class _PlaybackQueuePageState extends ConsumerState<PlaybackQueuePage> {
     final offset = (center - position.viewportDimension / 2)
         .clamp(position.minScrollExtent, position.maxScrollExtent)
         .toDouble();
-    if (MediaQuery.disableAnimationsOf(context)) {
-      _scrollController.jumpTo(offset);
-      return;
-    }
-    _scrollController.animateTo(
-      offset,
-      duration: AppMotion.medium,
-      curve: AppMotion.emphasized,
-    );
+    if ((offset - position.pixels).abs() < 0.5) return;
+    // This is a programmatic locate, often requested by the launcher while
+    // the PageView is already animating. Jump instead of starting a competing
+    // scroll animation; finger-driven list scrolling remains untouched.
+    _scrollController.jumpTo(offset);
   }
 
   @override

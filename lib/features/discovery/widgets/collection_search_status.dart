@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:prism_ui/prism_ui.dart' as prism;
 
 /// Keeps the loaded search range visible without adding another input field.
 class CollectionSearchStatus extends StatelessWidget {
@@ -32,7 +33,7 @@ class CollectionSearchStatus extends StatelessWidget {
               ),
             ),
             if (onSearchAll != null)
-              TextButton(
+              prism.TextButton(
                 onPressed: loading ? null : onSearchAll,
                 child: Text(loading ? '正在加载' : actionLabel),
               ),

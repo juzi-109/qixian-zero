@@ -72,11 +72,14 @@ void main() {
       expect(find.byType(SliverAppBar), findsNothing);
       expect(find.byIcon(Icons.arrow_back_rounded), findsNothing);
       expect(find.byTooltip('返回上一页').hitTestable(), findsOneWidget);
-      final localImport = find.widgetWithText(FilledButton, '本地导入');
-      final buttonTheme = FilledButtonTheme.of(
-        tester.element(localImport),
-      ).style;
-      expect(buttonTheme?.shape?.resolve({}), isA<StadiumBorder>());
+      expect(
+        find.byKey(const ValueKey('music-source-local-import')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('music-source-url-import')),
+        findsOneWidget,
+      );
 
       expect(await tester.binding.handlePopRoute(), isTrue);
       await _pumpUi(tester);
@@ -134,20 +137,20 @@ void main() {
       await tester.pump(const Duration(milliseconds: 1500));
       await tester.pump(const Duration(milliseconds: 700));
 
-      await tester.tap(find.widgetWithText(OutlinedButton, 'URL 导入'));
+      await tester.tap(find.byKey(const ValueKey('music-source-url-import')));
       await tester.pumpAndSettle();
       await tester.enterText(
-        find.byType(TextField),
+        find.byType(prism.TextField),
         'https://example.com/music-source.js',
       );
       await tester.pump();
-      await tester.tap(find.widgetWithText(FilledButton, '导入'));
+      await tester.tap(find.widgetWithText(prism.TextButton, '导入'));
       await tester.pumpAndSettle();
 
       expect(find.text('运行第三方音源'), findsOneWidget);
       expect(tester.takeException(), isNull);
 
-      await tester.tap(find.widgetWithText(TextButton, '取消'));
+      await tester.tap(find.widgetWithText(prism.TextButton, '取消'));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
     },

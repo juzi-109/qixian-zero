@@ -1,11 +1,14 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import '../../core/ui/widgets/app_glass_pill_button.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_slidable/flutter_slidable.dart';
+import 'package:prism_ui/prism_ui.dart' as prism;
 
 import '../../core/services/saf_storage.dart';
 import '../../core/services/local_audio_source.dart';
 import '../../core/ui/app_toast.dart';
+import '../../core/ui/widgets/app_dialog.dart';
 import '../../core/ui/animated_empty_state.dart';
 import '../../core/ui/configurable_m3e_progress.dart';
 import '../../core/ui/cover_image_source.dart';
@@ -148,22 +151,22 @@ class _DownloadHistoryPageState extends ConsumerState<DownloadHistoryPage> {
   }
 
   Future<void> _confirmClear() async {
-    final ok = await showDialog<bool>(
+    final ok = await showAppDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        icon: const Icon(Icons.cleaning_services_outlined),
-        title: const Text('清空下载记录？'),
-        content: const Text('会清理已结束的队列项和应用内历史，不会删除已经保存的音乐文件。'),
+      builder: (ctx) => prism.AlertDialog(
+        title: '清空下载记录？',
+        destructive: true,
         actions: [
-          TextButton(
+          prism.TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
             child: const Text('取消'),
           ),
-          FilledButton(
+          prism.TextButton(
             onPressed: () => Navigator.of(ctx).pop(true),
             child: const Text('清空'),
           ),
         ],
+        child: const Text('会清理已结束的队列项和应用内历史，不会删除已经保存的音乐文件。'),
       ),
     );
     if (ok != true) return;
@@ -180,25 +183,22 @@ class _DownloadHistoryPageState extends ConsumerState<DownloadHistoryPage> {
         path != null &&
         path.isNotEmpty &&
         isLocalAudioSourceAvailable(path);
-    final choice = await showDialog<_RemoveChoice>(
+    final choice = await showAppDialog<_RemoveChoice>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        icon: const Icon(Icons.delete_outline_rounded),
-        title: const Text('删除下载记录？'),
-        content: Text(
-          canDeleteFile ? '可以只删除应用内记录，也可以同时删除已保存的音乐文件。' : '只会删除应用内记录，不会影响本地文件。',
-        ),
+      builder: (ctx) => prism.AlertDialog(
+        title: '删除下载记录？',
+        destructive: true,
         actions: [
-          TextButton(
+          prism.TextButton(
             onPressed: () => Navigator.of(ctx).pop(),
             child: const Text('取消'),
           ),
           if (canDeleteFile)
-            TextButton(
+            prism.TextButton(
               onPressed: () => Navigator.of(ctx).pop(_RemoveChoice.recordOnly),
               child: const Text('只删记录'),
             ),
-          FilledButton(
+          prism.TextButton(
             onPressed: () => Navigator.of(ctx).pop(
               canDeleteFile
                   ? _RemoveChoice.recordAndFile
@@ -207,6 +207,9 @@ class _DownloadHistoryPageState extends ConsumerState<DownloadHistoryPage> {
             child: Text(canDeleteFile ? '记录和文件都删' : '删除记录'),
           ),
         ],
+        child: Text(
+          canDeleteFile ? '可以只删除应用内记录，也可以同时删除已保存的音乐文件。' : '只会删除应用内记录，不会影响本地文件。',
+        ),
       ),
     );
     if (choice == null) return;
@@ -294,7 +297,7 @@ class _SectionHeader extends StatelessWidget {
         ),
         const Spacer(),
         if (actionLabel != null)
-          TextButton(onPressed: onAction, child: Text(actionLabel!)),
+          prism.TextButton(onPressed: onAction, child: Text(actionLabel!)),
       ],
     );
   }
@@ -573,14 +576,13 @@ class _HistoryTileContent extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 6),
-              FilledButton(
+              AppGlassPillButton(
+                accent: true,
+                height: 44,
+                minWidth: 44,
+                padding: EdgeInsets.zero,
                 onPressed: entry.isCompleted ? onPlay : null,
-                style: FilledButton.styleFrom(
-                  fixedSize: const Size(44, 44),
-                  shape: const CircleBorder(),
-                  padding: EdgeInsets.zero,
-                ),
-                child: Icon(
+                icon: Icon(
                   entry.isCompleted
                       ? Icons.play_arrow_rounded
                       : Icons.error_outline_rounded,

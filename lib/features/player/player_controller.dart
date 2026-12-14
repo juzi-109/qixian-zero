@@ -22,6 +22,7 @@ import '../../core/storage/settings_store.dart';
 import '../../core/ui/cover_image_source.dart';
 import '../downloads/download_history_store.dart';
 import '../equalizer/equalizer_store.dart';
+import '../playlists/playlist_store.dart';
 import 'bluetooth_lyric_metadata.dart';
 import 'lyric_parser.dart';
 import 'media_item_copy.dart';
@@ -29,6 +30,8 @@ import 'player_audio_handler.dart';
 import 'player_models.dart';
 import 'player_session_snapshot.dart';
 import 'player_session_store.dart';
+import 'recent_playlist_store.dart';
+import 'recent_play_store.dart';
 import 'status_bar_lyric.dart';
 import 'vivo_music_metadata.dart';
 
@@ -167,6 +170,12 @@ class PlayerController extends StateNotifier<PlayerState>
           playing: playerState.playing,
           processingState: _mapProcessingState(playerState.processingState),
         );
+        if (playerState.playing &&
+            !state.loading &&
+            playerState.processingState != BassProcessingState.completed) {
+          final track = state.track;
+          if (track != null) _recordRecentPlay(track);
+        }
         _syncLyricMetadata();
         if ((wasPlaying && !playerState.playing) ||
             playerState.processingState == BassProcessingState.completed) {
@@ -372,6 +381,8 @@ class PlayerController extends StateNotifier<PlayerState>
             processingState: PlayerProcessingState.ready,
           );
       _traceGrooveShift('handoff_applied');
+      final handoffTrack = state.track;
+      if (handoffTrack != null) _recordRecentPlay(handoffTrack);
       _syncLyricMetadata(force: true);
       _persistFullSession();
       unawaited(_loadGrooveShiftMetadata(track, entry, token));
@@ -1178,8 +1189,34 @@ class PlayerController extends StateNotifier<PlayerState>
     DownloadHistoryEntry entry,
     List<DownloadHistoryEntry> queue, {
     String? playlistId,
+    RecentPlayedPlaylist? recentPlaylist,
   }) {
-    return _playFromQueue(entry, queue, playlistId: playlistId);
+    return _playFromQueue(
+      entry,
+      queue,
+      playlistId: playlistId,
+      recentPlaylist: recentPlaylist,
+    );
+  }
+
+  /// Records a playlist as recently played. Local playlists are resolved from
+  /// the library; online collections pass a self-contained snapshot.
+  void recordPlayedPlaylist({
+    String? playlistId,
+    RecentPlayedPlaylist? recentPlaylist,
+  }) {
+    if (!mounted) return;
+    RecentPlayedPlaylist? target = recentPlaylist;
+    if (target == null && playlistId != null) {
+      for (final playlist in _ref.read(localPlaylistsProvider)) {
+        if (playlist.id == playlistId) {
+          target = RecentPlayedPlaylist.fromLocal(playlist);
+          break;
+        }
+      }
+    }
+    if (target == null) return;
+    unawaited(_ref.read(recentPlayedPlaylistsProvider.notifier).record(target));
   }
 
   /// Plays one song while retaining the queue, inserting after the current
@@ -1236,10 +1273,15 @@ class PlayerController extends StateNotifier<PlayerState>
     DownloadHistoryEntry entry,
     List<DownloadHistoryEntry> queue, {
     String? playlistId,
+    RecentPlayedPlaylist? recentPlaylist,
   }) async {
     _resetFailureBudget();
     _pendingRestoredSession = null;
     _queuePlaylistId = playlistId;
+    recordPlayedPlaylist(
+      playlistId: playlistId,
+      recentPlaylist: recentPlaylist,
+    );
     _queue = _playableQueue(queue);
     _queueIndex = _queue.indexWhere((item) => _sameEntry(item, entry));
     if (_queueIndex < 0 && _isPlayableEntry(entry)) {
@@ -1578,6 +1620,30 @@ class PlayerController extends StateNotifier<PlayerState>
     if (!mounted) return;
     state = state.copyWith(playing: false);
     _persistPositionCheckpoint();
+  }
+
+  /// Starts or resumes playback without pausing an already playing track.
+  Future<void> resume() async {
+    if (state.loading ||
+        state.track == null ||
+        _transportSuppressionToken != null ||
+        _audioHandler.playing) {
+      return;
+    }
+    _resetStallRecovery(position: state.position);
+    _networkRetryElapsed = null;
+    _cancelNetworkResume();
+    final pendingRestore = _pendingRestoredSession;
+    if (pendingRestore != null &&
+        _audioHandler.processingState == BassProcessingState.idle) {
+      await _restorePersistedSession(
+        pendingRestore,
+        autoPlay: true,
+        showErrors: true,
+      );
+      return;
+    }
+    await _audioHandler.play();
   }
 
   Future<void> toggle() async {
@@ -1926,6 +1992,51 @@ class PlayerController extends StateNotifier<PlayerState>
       queue: List<DownloadHistoryEntry>.unmodifiable(_queue),
       queueIndex: _queueIndex,
     );
+  }
+
+  void _recordRecentPlay(PlayerTrack track) {
+    if (!mounted) return;
+    final music = _currentMusic;
+    final now = DateTime.now();
+    final entry = DownloadHistoryEntry(
+      id: 'recent:${track.id}',
+      musicId: music?.id ?? _recentMusicId(track),
+      name: track.title,
+      singer: track.artist,
+      albumName: track.album,
+      sourceCode: music?.source.code ?? _recentSourceCode(track),
+      qualityCode:
+          _currentQuality?.code ??
+          Quality.tryFromCode(track.qualityLabel)?.code ??
+          Quality.k128.code,
+      status: DownloadHistoryStatus.completed,
+      createdAt: now,
+      modifiedAt: now,
+      savedPath: track.localPath,
+      picUrl: track.coverUrl,
+      musicJson: music == null
+          ? null
+          : normalizePlayerSessionMusicJson(music.toJson()),
+    );
+    unawaited(_ref.read(recentPlaysProvider.notifier).record(entry));
+  }
+
+  String _recentSourceCode(PlayerTrack track) {
+    if (track.kind == PlayerTrackKind.remote) {
+      final parts = track.id.split(':');
+      if (parts.length >= 3) {
+        final source = MusicSource.tryFromCode(parts.first);
+        if (source != null && source != MusicSource.all) return source.code;
+      }
+    }
+    return MusicSource.all.code;
+  }
+
+  String _recentMusicId(PlayerTrack track) {
+    if (track.kind != PlayerTrackKind.remote) return '';
+    final parts = track.id.split(':');
+    if (parts.length < 3) return '';
+    return parts.sublist(1, parts.length - 1).join(':');
   }
 
   Future<MediaItem> _mediaItemForTrack(

@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
-import 'package:prism_ui/prism_ui.dart' as prism;
 
 import '../../../core/ui/app_sheet.dart';
+import '../../../core/ui/widgets/app_dialog.dart';
 
 // Settings and music screens share the same Prism sheet implementation.
 typedef SettingsSheetLayout = AppSheetLayout;
@@ -31,10 +31,9 @@ Future<T?> showSettingsDialog<T>({
   required WidgetBuilder builder,
   bool useRootNavigator = true,
   bool barrierDismissible = true,
-}) => prism.showFloatingDialog<T>(
-  context: useRootNavigator
-      ? Navigator.of(context, rootNavigator: true).context
-      : context,
+}) => showAppDialog<T>(
+  context: context,
+  builder: builder,
+  useRootNavigator: useRootNavigator,
   dismissible: barrierDismissible,
-  child: Builder(builder: builder),
 );

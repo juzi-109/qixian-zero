@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../core/ui/widgets/app_glass_pill_button.dart';
 import '../../../core/ui/car_display_layout.dart';
 
 /// 歌单详情页的主操作区：播放全部 + 收藏/取消收藏。
@@ -38,33 +39,21 @@ class PlaylistDetailActions extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
     final playButton = SizedBox(
       height: 48,
-      child: FilledButton.icon(
+      child: AppGlassPillButton(
         key: const ValueKey('playlist-play-all'),
+        accent: true,
         onPressed: loading ? null : onPlay,
-        style: loading
-            ? FilledButton.styleFrom(
-                disabledBackgroundColor: scheme.primary,
-                disabledForegroundColor: scheme.onPrimary,
-              )
-            : null,
         icon: const Icon(Icons.play_arrow_rounded),
         label: Text(playLabel),
       ),
     );
     final favoriteButton = SizedBox(
       height: 48,
-      child: FilledButton.tonalIcon(
+      child: AppGlassPillButton(
         key: const ValueKey('playlist-favorite'),
         onPressed: loading ? null : onFavorite,
-        style: loading
-            ? FilledButton.styleFrom(
-                disabledBackgroundColor: scheme.secondaryContainer,
-                disabledForegroundColor: scheme.onSecondaryContainer,
-              )
-            : null,
         icon: saving
             ? const SizedBox.square(
                 dimension: 18,

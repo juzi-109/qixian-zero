@@ -30,6 +30,7 @@ import '../downloads/download_history_store.dart';
 import '../downloads/download_progress.dart';
 import '../music_sources/music_source_action_guard.dart';
 import '../player/player_controller.dart';
+import '../player/recent_playlist_store.dart';
 import '../playlists/playlist_models.dart';
 import '../playlists/playlist_store.dart';
 import '../playlists/widgets/immersive_playlist_chrome.dart';
@@ -279,6 +280,7 @@ class _OnlinePlaylistDetailPageState
       name: playlist.name,
       source: playlist.source,
       tracks: selected,
+      coverUrl: playlist.coverUrl,
       trackCount: selected.length,
     );
     final queue = _onlinePlaylistQueue(selection, kind: widget.kind);
@@ -855,13 +857,26 @@ class _OnlinePlaylistDetailPageState
     if (entry == null) return false;
     openPlayer(context, returnLocation: '/');
     final player = ref.read(playerControllerProvider.notifier);
+    final recentPlaylist = RecentPlayedPlaylist.online(
+      sourceCode: playlist.source.code,
+      id: playlist.id,
+      name: playlist.name,
+      coverUrl: playlist.coverUrl,
+      trackCount: playlist.totalTracks,
+      collectionKind: widget.kind.name,
+    );
     if (!replaceQueue) {
+      player.recordPlayedPlaylist(recentPlaylist: recentPlaylist);
       await player.playSingleQueueEntry(entry);
       return true;
     }
     final api = ref.read(musicApiProvider);
 
-    final playback = player.playFromPlaylistQueue(entry, queue);
+    final playback = player.playFromPlaylistQueue(
+      entry,
+      queue,
+      recentPlaylist: recentPlaylist,
+    );
     if (playlist.tracks.length < playlist.totalTracks) {
       unawaited(
         _expandOnlinePlaylistQueue(

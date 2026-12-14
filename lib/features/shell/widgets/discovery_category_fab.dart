@@ -4,6 +4,7 @@ import 'package:prism_ui/prism_ui.dart' as prism;
 
 import '../../../core/models/playlist_category.dart';
 import '../../../core/storage/settings_store.dart';
+import '../../../core/ui/widgets/app_glass_pill_button.dart';
 import '../../../theme/app_motion.dart';
 import '../../discovery/discovery_controller.dart';
 import '../../search/search_controller.dart';
@@ -59,7 +60,6 @@ class _DiscoveryCategoryFabLayerState
       (category) => category.id == selectedId,
       orElse: () => categories.first,
     );
-    final scheme = Theme.of(context).colorScheme;
     final wideLayout = toolbarUsesWideMetrics(MediaQuery.sizeOf(context));
     final fabPadding = EdgeInsets.only(
       right: wideLayout ? 104 : 18,
@@ -71,14 +71,10 @@ class _DiscoveryCategoryFabLayerState
         _ => 82,
       },
     );
-    final categoryFab = FloatingActionButton.extended(
+    final categoryFab = AppGlassPillButton(
       key: const ValueKey('discovery-category-fab'),
-      heroTag: 'discovery-category-fab',
+      liveGlass: false,
       tooltip: _expanded ? '收起分类菜单' : '切换歌单分类',
-      elevation: 3,
-      highlightElevation: 4,
-      backgroundColor: scheme.secondaryContainer,
-      foregroundColor: scheme.onSecondaryContainer,
       icon: AnimatedSwitcher(
         duration: AppMotion.short,
         child: Icon(
@@ -86,20 +82,15 @@ class _DiscoveryCategoryFabLayerState
           key: ValueKey(_expanded),
         ),
       ),
-      label: Text(
-        selected.label,
-        style: const TextStyle(fontWeight: FontWeight.w600),
-      ),
+      label: Text(selected.label),
       onPressed: () => _setExpanded(!_expanded),
     );
     return Stack(
       children: [
         if (_expanded)
           Positioned.fill(
-            child: GestureDetector(
-              behavior: HitTestBehavior.translucent,
-              onTap: () => _setExpanded(false),
-              child: const SizedBox.expand(),
+            child: prism.PressDismissBarrier(
+              onDismiss: () => _setExpanded(false),
             ),
           ),
         SafeArea(
@@ -127,10 +118,8 @@ class _DiscoveryCategoryFabLayerState
                       );
                     },
                     child: _expanded
-                        ? prism.LiquidGlassScope(
+                        ? Column(
                             key: const ValueKey('discovery-category-menu-open'),
-                            enabled: false,
-                            child: Column(
                               mainAxisSize: MainAxisSize.min,
                               crossAxisAlignment: CrossAxisAlignment.end,
                               children: [
@@ -167,8 +156,7 @@ class _DiscoveryCategoryFabLayerState
                                   ),
                                 ],
                               ],
-                            ),
-                          )
+                            )
                         : const SizedBox.shrink(
                             key: ValueKey('discovery-category-menu-closed'),
                           ),

@@ -5,12 +5,14 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:prism_ui/prism_ui.dart' as prism;
 
 import '../../core/models/enums.dart';
 import '../../core/services/embedded_artwork_cache.dart';
 import '../../core/services/batch_download_controller.dart';
 import '../../core/storage/settings_store.dart';
 import '../../core/ui/app_scrollbar.dart';
+import '../../core/ui/widgets/app_dialog.dart';
 import '../../core/ui/app_toast.dart';
 import '../../core/ui/car_display_layout.dart';
 import '../../core/ui/widgets/batch_selection_button.dart';
@@ -939,22 +941,22 @@ class _PlaylistDetailPageState extends ConsumerState<PlaylistDetailPage> {
 
   Future<void> _confirmUnfavorite(LocalPlaylist playlist) async {
     if (_removingFavorite) return;
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showAppDialog<bool>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        icon: const Icon(Icons.heart_broken_rounded),
-        title: const Text('取消收藏这个歌单？'),
-        content: Text('“${playlist.name}”会从我的歌单移除，本地音乐文件和下载记录不会受到影响。'),
+      builder: (dialogContext) => prism.AlertDialog(
+        title: '取消收藏这个歌单？',
+        destructive: true,
         actions: [
-          TextButton(
+          prism.TextButton(
             onPressed: () => Navigator.of(dialogContext).pop(false),
             child: const Text('取消'),
           ),
-          FilledButton(
+          prism.TextButton(
             onPressed: () => Navigator.of(dialogContext).pop(true),
             child: const Text('取消收藏'),
           ),
         ],
+        child: Text('“${playlist.name}”会从我的歌单移除，本地音乐文件和下载记录不会受到影响。'),
       ),
     );
     if (confirmed != true || !mounted) return;
@@ -1015,22 +1017,22 @@ class _PlaylistDetailPageState extends ConsumerState<PlaylistDetailPage> {
       showAppToast(context, '请先选择要移出的歌曲', type: AppToastType.warning);
       return;
     }
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showAppDialog<bool>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        icon: const Icon(Icons.playlist_remove_rounded),
-        title: const Text('移出已选歌曲？'),
-        content: Text('将从这个歌单移出 ${selected.length} 首歌曲，不会删除本地文件。'),
+      builder: (dialogContext) => prism.AlertDialog(
+        title: '移出已选歌曲？',
+        destructive: true,
         actions: [
-          TextButton(
+          prism.TextButton(
             onPressed: () => Navigator.of(dialogContext).pop(false),
             child: const Text('取消'),
           ),
-          FilledButton(
+          prism.TextButton(
             onPressed: () => Navigator.of(dialogContext).pop(true),
             child: const Text('移出'),
           ),
         ],
+        child: Text('将从这个歌单移出 ${selected.length} 首歌曲，不会删除本地文件。'),
       ),
     );
     if (confirmed != true || !mounted) return;
@@ -1091,6 +1093,7 @@ class _PlaylistDetailPageState extends ConsumerState<PlaylistDetailPage> {
     openPlayer(context, returnLocation: '/songs');
     final player = ref.read(playerControllerProvider.notifier);
     if (!replaceQueue) {
+      player.recordPlayedPlaylist(playlistId: widget.playlistId);
       await player.playSingleQueueEntry(entry);
     } else {
       await player.playFromPlaylistQueue(

@@ -436,11 +436,6 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody> {
                                   ? contentInset + playerProgressTrackInset
                                   : playerProgressTrackInset,
                               autoLocateToken: _queueAutoLocateToken,
-                              onAutoLocateConsumed: (token) {
-                                if (mounted && token == _queueAutoLocateToken) {
-                                  setState(() => _queueAutoLocateToken = 0);
-                                }
-                              },
                             ),
                           );
                         case 2:

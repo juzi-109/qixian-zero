@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
+import 'package:prism_ui/prism_ui.dart' as prism;
 import 'package:toastification/toastification.dart';
 
 enum AppToastType { info, success, warning, error }
@@ -201,21 +202,78 @@ class _ToastCapsule extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final tone = _ToastTone.from(type, scheme.brightness);
+    final glass = prism.LiquidGlassScope.of(context);
+    final foreground = prism.LiquidGlassScope.of(context)
+        ? prism.Theme.of(context).colorScheme.onSurface
+        : scheme.onSurface;
+    final content = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 28,
+          height: 28,
+          decoration: BoxDecoration(
+            color: tone.color.withValues(alpha: 0.14),
+            shape: BoxShape.circle,
+          ),
+          alignment: Alignment.center,
+          child: Icon(tone.icon, color: tone.color, size: 18),
+        ),
+        const SizedBox(width: 9),
+        Flexible(
+          child: Text(
+            message,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: foreground,
+              fontSize: 14,
+              fontWeight: FontWeight.w500,
+              height: 1.25,
+            ),
+          ),
+        ),
+      ],
+    );
+    final body = Padding(
+      padding: const EdgeInsets.fromLTRB(10, 8, 14, 8),
+      child: content,
+    );
+    if (glass) {
+      final prismScheme = prism.Theme.of(context).colorScheme;
+      return Container(
+        key: const ValueKey('app-toast-capsule'),
+        constraints: const BoxConstraints(minHeight: 44, maxWidth: 360),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(24),
+          child: prism.LiquidGlass(
+            style: prism.LiquidGlassStyle.pill(prismScheme),
+            borderRadius: BorderRadius.circular(24),
+            shadows: prism.menuShadows(prismScheme, 0.7),
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: tone.color.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(24),
+              ),
+              child: body,
+            ),
+          ),
+        ),
+      );
+    }
     final background = Color.alphaBlend(
       tone.color.withValues(
         alpha: scheme.brightness == Brightness.dark ? 0.18 : 0.10,
       ),
       scheme.surfaceContainerHigh,
     );
-
     return Container(
       key: const ValueKey('app-toast-capsule'),
       constraints: const BoxConstraints(minHeight: 44, maxWidth: 360),
-      padding: const EdgeInsets.fromLTRB(10, 8, 14, 8),
       decoration: BoxDecoration(
         color: background,
         borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: tone.color.withValues(alpha: 0.34)),
+        border: Border.all(color: scheme.outlineVariant.withValues(alpha: 0.3)),
         boxShadow: [
           BoxShadow(
             color: scheme.shadow.withValues(
@@ -226,35 +284,7 @@ class _ToastCapsule extends StatelessWidget {
           ),
         ],
       ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 28,
-            height: 28,
-            decoration: BoxDecoration(
-              color: tone.color.withValues(alpha: 0.14),
-              shape: BoxShape.circle,
-            ),
-            alignment: Alignment.center,
-            child: Icon(tone.icon, color: tone.color, size: 18),
-          ),
-          const SizedBox(width: 9),
-          Flexible(
-            child: Text(
-              message,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                color: scheme.onSurface,
-                fontSize: 14,
-                fontWeight: FontWeight.w500,
-                height: 1.25,
-              ),
-            ),
-          ),
-        ],
-      ),
+      child: body,
     );
   }
 }

@@ -7,6 +7,7 @@ import 'package:prism_ui/icons/glyph_icon.dart';
 import '../../../core/ui/music_action_glyphs.dart';
 import '../../../theme/app_motion.dart';
 import '../player_transition.dart';
+import '../recent_index_scope.dart';
 import '../shell_navigation.dart';
 import 'floating_player_bar.dart';
 import 'toolbar_metrics.dart';
@@ -90,12 +91,18 @@ class NativeBottomNavigation extends ConsumerWidget {
         MediaQuery.removePadding(
           context: context,
           removeTop: true,
-          child: FadeTransition(
-            opacity: transition == null
-                ? const AlwaysStoppedAnimation(1)
-                : ReverseAnimation(
-                    transition.progress.drive(const PlayerPhase(0, 0.2)),
-                  ),
+          child: ValueListenableBuilder<bool>(
+            valueListenable: recentIndexPanelVisible,
+            builder: (context, indexOpen, child) => FadeTransition(
+              opacity: indexOpen
+                  ? const AlwaysStoppedAnimation(1)
+                  : transition == null
+                  ? const AlwaysStoppedAnimation(1)
+                  : ReverseAnimation(
+                      transition.progress.drive(const PlayerPhase(0, 0.2)),
+                    ),
+              child: child,
+            ),
             child: NavigationBar(
               key: const ValueKey('native-navigation-bar'),
               selectedIndex: selectedIndex,

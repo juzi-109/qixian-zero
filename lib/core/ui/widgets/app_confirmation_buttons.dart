@@ -1,4 +1,5 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
+import 'package:prism_ui/prism_ui.dart' as prism;
 
 class AppConfirmationButtons extends StatelessWidget {
   const AppConfirmationButtons({
@@ -17,11 +18,17 @@ class AppConfirmationButtons extends StatelessWidget {
     spacing: 12,
     children: [
       Expanded(
-        child: OutlinedButton(onPressed: onCancel, child: const Text('取消')),
+        child: prism.OutlinedButton(
+          onPressed: onCancel,
+          child: const Text('取消'),
+        ),
       ),
       Expanded(
         flex: 2,
-        child: FilledButton(onPressed: onConfirm, child: confirmChild),
+        child: prism.FilledButton(
+          onPressed: onConfirm,
+          child: confirmChild,
+        ),
       ),
     ],
   );

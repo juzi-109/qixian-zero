@@ -266,11 +266,11 @@ class _EqualizerPageState extends ConsumerState<EqualizerPage> {
         builder: (dialogContext) => prism.AlertDialog(
           title: '恢复默认均衡器？',
           actions: [
-            TextButton(
+            prism.TextButton(
               onPressed: () => Navigator.of(dialogContext).pop(false),
               child: const Text('取消'),
             ),
-            FilledButton(
+            prism.TextButton(
               onPressed: () => Navigator.of(dialogContext).pop(true),
               child: const Text('恢复'),
             ),

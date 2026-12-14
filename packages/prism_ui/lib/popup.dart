@@ -261,10 +261,14 @@ class AnchoredPopupRoute<T> extends PopupRoute<T> {
     super.dispose();
   }
 
+  bool _dismissing = false;
+
   void _handleDismiss() {
-    if (isCurrent) {
-      navigator?.pop();
+    if (_dismissing || !isCurrent) {
+      return;
     }
+    _dismissing = true;
+    navigator?.pop();
   }
 
   /// A popup that returns into its control runs a picked item once landed,
@@ -283,15 +287,10 @@ class AnchoredPopupRoute<T> extends PopupRoute<T> {
   }
 
   Widget _buildDismissLayer() {
-    if (modal) {
-      return GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        excludeFromSemantics: true,
-        onTap: _handleDismiss,
-      );
-    }
+    // Any press on the blank area closes the popup at once, not only a
+    // finished tap: dragging, swiping or holding there dismisses it too.
     return Listener(
-      behavior: HitTestBehavior.translucent,
+      behavior: modal ? HitTestBehavior.opaque : HitTestBehavior.translucent,
       onPointerDown: (_) => _handleDismiss(),
       onPointerPanZoomStart: (_) => _handleDismiss(),
       onPointerSignal: (_) => _handleDismiss(),

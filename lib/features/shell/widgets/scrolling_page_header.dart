@@ -1,6 +1,7 @@
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
+import 'package:prism_ui/prism_ui.dart' as prism;
 
 /// Keeps the list viewport stable while its title scrolls behind floating controls.
 class ScrollingPageHeader extends StatefulWidget {
@@ -114,33 +115,47 @@ class FloatingHeaderSurface extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final glass = prism.LiquidGlassScope.of(context);
+    final prismScheme = prism.Theme.of(context).colorScheme;
+    final dark = scheme.brightness == Brightness.dark;
+    final style = prism.LiquidGlassStyle.pill(prismScheme);
     final fill = onImage
-        ? Colors.black.withValues(alpha: 0.18)
+        ? Colors.black.withValues(alpha: 0.20)
+        : glass
+        ? style.tint
         : scheme.surfaceContainerLow.withValues(alpha: 0.86);
+    final rim = glass
+        ? Colors.white.withValues(alpha: dark ? 0.22 : (onImage ? 0.24 : 0.55))
+        : onImage
+        ? Colors.white.withValues(alpha: 0.22)
+        : scheme.outlineVariant.withValues(alpha: 0.28);
+    final shape = prism.AppShape.full.copyWith(
+      side: BorderSide(color: rim, width: glass ? 1.1 : 1),
+    );
     return DecoratedBox(
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(32),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: onImage ? 0.10 : 0.04),
-            blurRadius: 12,
-            offset: const Offset(0, 3),
-          ),
-        ],
+        boxShadow: glass
+            ? prism.menuShadows(prismScheme, 0.55)
+            : [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: onImage ? 0.10 : 0.04),
+                  blurRadius: 12,
+                  offset: const Offset(0, 3),
+                ),
+              ],
       ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(32),
+      child: ClipPath(
+        clipper: ShapeBorderClipper(shape: prism.AppShape.full),
         child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+          filter: ImageFilter.blur(
+            sigmaX: glass ? (onImage ? 12 : style.hazeBlur) : 12,
+            sigmaY: glass ? (onImage ? 12 : style.hazeBlur) : 12,
+          ),
           child: Material(
             color: fill,
-            shape: StadiumBorder(
-              side: BorderSide(
-                color: onImage
-                    ? Colors.white.withValues(alpha: 0.22)
-                    : scheme.outlineVariant.withValues(alpha: 0.28),
-              ),
-            ),
+            shape: shape,
+            clipBehavior: Clip.none,
             child: Padding(padding: padding, child: child),
           ),
         ),

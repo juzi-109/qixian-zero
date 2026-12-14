@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:prism_ui/prism_ui.dart' as prism;
 
 import '../search_history_store.dart';
 
@@ -35,7 +36,7 @@ class SearchHistorySuggestions extends ConsumerWidget {
           child: Row(
             children: [
               Expanded(child: Text('搜索记录', style: theme.textTheme.titleSmall)),
-              TextButton(onPressed: store.clear, child: const Text('清空')),
+              prism.TextButton(onPressed: store.clear, child: const Text('清空')),
             ],
           ),
         ),

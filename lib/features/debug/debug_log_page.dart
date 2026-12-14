@@ -5,7 +5,6 @@ import 'package:flutter/services.dart';
 
 import '../../core/services/app_logger.dart';
 import '../../core/ui/app_toast.dart';
-import '../../theme/app_motion.dart';
 
 class DebugLogPage extends StatefulWidget {
   const DebugLogPage({super.key});
@@ -20,6 +19,9 @@ class _DebugLogPageState extends State<DebugLogPage> {
   final _scrollController = ScrollController();
   StreamSubscription<String>? _subscription;
   List<String> _lines = const [];
+  final List<String> _pendingLines = [];
+  Timer? _flushTimer;
+  bool _scrollScheduled = false;
   var _loading = true;
   var _followTail = true;
 
@@ -27,21 +29,37 @@ class _DebugLogPageState extends State<DebugLogPage> {
   void initState() {
     super.initState();
     _loadInitialLines();
-    _subscription = AppLogger.liveLines.listen((line) {
-      if (!mounted) return;
-      setState(() {
-        final next = List<String>.of(_lines)..add(line);
-        if (next.length > _maxLines) {
-          next.removeRange(0, next.length - _maxLines);
-        }
-        _lines = next;
-      });
-      _scrollToTail();
-    });
+    _subscription = AppLogger.liveLines.listen(_onLine);
+  }
+
+  void _onLine(String line) {
+    if (!mounted) return;
+    _pendingLines.add(line);
+    if (_pendingLines.length > _maxLines) {
+      _pendingLines.removeRange(0, _pendingLines.length - _maxLines);
+    }
+    if (_loading) return;
+    // Live logs can burst; rebuild at most once per interval instead of
+    // rebuilding the whole terminal for every incoming line.
+    _flushTimer ??= Timer(const Duration(milliseconds: 80), _flushPending);
+  }
+
+  void _flushPending() {
+    _flushTimer?.cancel();
+    _flushTimer = null;
+    if (!mounted || _pendingLines.isEmpty) return;
+    final next = List<String>.of(_lines)..addAll(_pendingLines);
+    _pendingLines.clear();
+    if (next.length > _maxLines) {
+      next.removeRange(0, next.length - _maxLines);
+    }
+    setState(() => _lines = next);
+    _scrollToTail();
   }
 
   @override
   void dispose() {
+    _flushTimer?.cancel();
     _subscription?.cancel();
     _scrollController.dispose();
     super.dispose();
@@ -50,11 +68,16 @@ class _DebugLogPageState extends State<DebugLogPage> {
   Future<void> _loadInitialLines() async {
     final lines = await AppLogger.readRecentLines(limit: 500);
     if (!mounted) return;
+    final next = [...lines, ..._pendingLines];
+    _pendingLines.clear();
+    if (next.length > _maxLines) {
+      next.removeRange(0, next.length - _maxLines);
+    }
     setState(() {
-      _lines = lines;
+      _lines = next;
       _loading = false;
     });
-    _scrollToTail(immediate: true);
+    _scrollToTail();
   }
 
   Future<void> _refresh() async {
@@ -75,54 +98,51 @@ class _DebugLogPageState extends State<DebugLogPage> {
     showAppToast(context, '日志已清空', type: AppToastType.success);
   }
 
-  void _scrollToTail({bool immediate = false}) {
-    if (!_followTail) return;
+  void _scrollToTail() {
+    if (!_followTail || _scrollScheduled) return;
+    _scrollScheduled = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      _scrollScheduled = false;
       if (!mounted || !_scrollController.hasClients) return;
-      final target = _scrollController.position.maxScrollExtent;
-      if (immediate) {
-        _scrollController.jumpTo(target);
-      } else {
-        _scrollController.animateTo(
-          target,
-          duration: AppMotion.short,
-          curve: AppMotion.emphasizedDecelerate,
-        );
-      }
+      // Jump straight to the tail: starting a fresh scroll animation for every
+      // log burst keeps the console animating while it is already busy.
+      _scrollController.jumpTo(_scrollController.position.maxScrollExtent);
     });
   }
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return Scaffold(
-      backgroundColor: scheme.surface,
-      body: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _DebugToolbar(
-              lineCount: _lines.length,
-              followTail: _followTail,
-              onToggleFollow: () {
-                setState(() => _followTail = !_followTail);
-                _scrollToTail(immediate: true);
-              },
-              onRefresh: _refresh,
-              onCopy: _lines.isEmpty ? null : _copyAll,
-              onClear: _lines.isEmpty ? null : _clear,
-            ),
-            const SizedBox(height: 12),
-            Expanded(
-              child: _TerminalPanel(
-                loading: _loading,
-                lines: _lines,
-                controller: _scrollController,
+    return RepaintBoundary(
+      child: Scaffold(
+        backgroundColor: scheme.surface,
+        body: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _DebugToolbar(
+                lineCount: _lines.length,
+                followTail: _followTail,
+                onToggleFollow: () {
+                  setState(() => _followTail = !_followTail);
+                  _scrollToTail();
+                },
+                onRefresh: _refresh,
+                onCopy: _lines.isEmpty ? null : _copyAll,
+                onClear: _lines.isEmpty ? null : _clear,
               ),
-            ),
-            const SizedBox(height: 12),
-          ],
+              const SizedBox(height: 12),
+              Expanded(
+                child: _TerminalPanel(
+                  loading: _loading,
+                  lines: _lines,
+                  controller: _scrollController,
+                ),
+              ),
+              const SizedBox(height: 12),
+            ],
+          ),
         ),
       ),
     );
@@ -222,32 +242,34 @@ class _TerminalPanel extends StatelessWidget {
         ? Colors.white.withValues(alpha: 0.08)
         : Colors.black.withValues(alpha: 0.10);
 
-    return Container(
-      decoration: BoxDecoration(
-        color: terminalBackground,
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: border),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: Stack(
-        children: [
-          if (loading)
-            const Center(child: CircularProgressIndicator())
-          else if (lines.isEmpty)
-            const _EmptyTerminal()
-          else
-            Scrollbar(
-              controller: controller,
-              child: ListView.builder(
+    return RepaintBoundary(
+      child: Container(
+        decoration: BoxDecoration(
+          color: terminalBackground,
+          borderRadius: BorderRadius.circular(22),
+          border: Border.all(color: border),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Stack(
+          children: [
+            if (loading)
+              const Center(child: CircularProgressIndicator())
+            else if (lines.isEmpty)
+              const _EmptyTerminal()
+            else
+              Scrollbar(
                 controller: controller,
-                padding: const EdgeInsets.fromLTRB(14, 14, 14, 18),
-                itemCount: lines.length,
-                itemBuilder: (context, index) {
-                  return _LogLine(line: lines[index]);
-                },
+                child: ListView.builder(
+                  controller: controller,
+                  padding: const EdgeInsets.fromLTRB(14, 14, 14, 18),
+                  itemCount: lines.length,
+                  itemBuilder: (context, index) {
+                    return _LogLine(line: lines[index]);
+                  },
+                ),
               ),
-            ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -282,7 +304,7 @@ class _LogLine extends StatelessWidget {
     final color = _colorFor(line);
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 2),
-      child: SelectableText(
+      child: Text(
         line,
         style: TextStyle(
           color: color,

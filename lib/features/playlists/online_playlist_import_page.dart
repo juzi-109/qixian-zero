@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../core/ui/widgets/app_glass_pill_button.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -408,7 +409,9 @@ class _ImportForm extends StatelessWidget {
             onSubmitted: (_) => onParse(),
           ),
           const SizedBox(height: 12),
-          FilledButton.icon(
+          AppGlassPillButton(
+            accent: true,
+            height: 48,
             onPressed: loading ? null : onParse,
             icon: loading
                 ? const SizedBox.square(
@@ -490,7 +493,9 @@ class _ParsedPlaylistHeader extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 13),
-          FilledButton.icon(
+          AppGlassPillButton(
+            accent: true,
+            height: 48,
             onPressed: saving ? null : onSave,
             icon: saving
                 ? const SizedBox.square(
@@ -646,7 +651,8 @@ class _ImportError extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 14),
-          FilledButton.tonalIcon(
+          AppGlassPillButton(
+            height: 44,
             onPressed: onRetry,
             icon: const Icon(Icons.refresh_rounded),
             label: const Text('重试'),

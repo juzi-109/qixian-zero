@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import '../../core/ui/widgets/app_glass_pill_button.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:prism_ui/prism_ui.dart' as prism;
 
@@ -124,8 +125,9 @@ class _WebDavSyncPageState extends ConsumerState<WebDavSyncPage> {
                           ),
                           Padding(
                             padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-                            child: FilledButton.icon(
+                            child: AppGlassPillButton(
                               key: const ValueKey('webdav-connect-button'),
+                              accent: true,
                               onPressed: _initialized && !busy
                                   ? _connect
                                   : null,
