@@ -18,6 +18,7 @@ import 'package:cy_shine_music/features/player/player_page.dart';
 import 'package:cy_shine_music/features/player/player_launch_request.dart';
 import 'package:cy_shine_music/features/downloads/download_history_entry.dart';
 import 'package:cy_shine_music/features/player/widgets/album_cluster.dart';
+import 'package:cy_shine_music/features/player/widgets/playback_queue_sheet.dart';
 import 'package:cy_shine_music/features/player/widgets/karaoke_line_text.dart';
 import 'package:cy_shine_music/features/player/widgets/karaoke_lyrics_view.dart';
 import 'package:cy_shine_music/features/player/widgets/lyrics_panel.dart';
@@ -107,13 +108,32 @@ void main() {
       final container = ProviderScope.containerOf(
         tester.element(find.byType(PlayerPage)),
       );
+      PlaybackQueuePage.debugLocateCalls = 0;
       container.read(playerLaunchRequestProvider.notifier).state =
           nextPlayerLaunchRequest(PlayerLaunchPage.queue);
       await tester.pump();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 16));
+      // The pager is still moving: neither the deep-row jump nor the lyric
+      // clock work should compete with its first frames.
+      expect(PlaybackQueuePage.debugLocateCalls, 0);
+      expect(
+        tester
+            .widget<PlaybackQueuePage>(find.byType(PlaybackQueuePage))
+            .deferLocate,
+        isTrue,
+      );
       for (var index = 0; index < 12; index++) {
         await tester.pump(const Duration(milliseconds: 100));
       }
 
+      expect(PlaybackQueuePage.debugLocateCalls, 1);
+      expect(
+        tester
+            .widget<PlaybackQueuePage>(find.byType(PlaybackQueuePage))
+            .deferLocate,
+        isFalse,
+      );
       final list = tester.widget<ListView>(
         find.byKey(const ValueKey('player-loop-queue-list')),
       );
@@ -121,6 +141,69 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('swiping pages after a queue launch does not re-locate', (
+    tester,
+  ) async {
+    final controller = await _pumpPlayer(
+      tester,
+      size: const Size(390, 844),
+      track: const PlayerTrack(
+        id: 'tx:remote-song',
+        kind: PlayerTrackKind.remote,
+        title: '当前歌曲',
+        artist: '歌手',
+        album: '专辑',
+        sourceLabel: 'QQ',
+        qualityLabel: '320k',
+        remoteUrl: 'https://audio.example/remote-song.mp3',
+      ),
+    );
+    final queue = [
+      for (var index = 0; index < 60; index++)
+        DownloadHistoryEntry(
+          id: 'entry-$index',
+          musicId: 'song-$index',
+          name: '歌曲 $index',
+          singer: '歌手',
+          albumName: '专辑',
+          sourceCode: MusicSource.tx.code,
+          qualityCode: Quality.k320.code,
+          status: DownloadHistoryStatus.completed,
+          createdAt: DateTime(2026),
+        ),
+    ];
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(PlayerPage)),
+    );
+    controller.setStateForTest(
+      controller.state.copyWith(queue: queue, queueIndex: 55),
+    );
+    await tester.pump();
+
+    PlaybackQueuePage.debugLocateCalls = 0;
+    container.read(playerLaunchRequestProvider.notifier).state =
+        nextPlayerLaunchRequest(PlayerLaunchPage.queue);
+    for (var index = 0; index < 14; index++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(PlaybackQueuePage.debugLocateCalls, 1);
+
+    // Swipe to the lyrics page then back to the queue several times.
+    for (var round = 0; round < 3; round++) {
+      await tester.dragFrom(const Offset(330, 400), const Offset(-320, 0));
+      for (var index = 0; index < 8; index++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      await tester.dragFrom(const Offset(60, 400), const Offset(320, 0));
+      for (var index = 0; index < 8; index++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+    // Recycling queue pages during swipes must not jump to the deep row again.
+    expect(PlaybackQueuePage.debugLocateCalls, 1);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets(
     'compact remote player moves quality and source into the cover menu',
@@ -575,7 +658,14 @@ void main() {
     final edgeFade = find.byKey(const ValueKey('karaoke-lyrics-edge-fade'));
     final list = find.byKey(const ValueKey('karaoke-lyrics-list'));
     expect(
-      find.byKey(const ValueKey('player-compact-lyrics-clip')),
+      find.byWidgetPredicate(
+        (widget) =>
+            widget is ClipRect &&
+            widget.key is ValueKey<String> &&
+            ((widget.key! as ValueKey<String>).value).startsWith(
+              'player-loop-lyrics-',
+            ),
+      ),
       findsOneWidget,
     );
     expect(edgeFade, findsOneWidget);
@@ -605,6 +695,10 @@ void main() {
       tester.widget<LyricsPanel>(find.byType(LyricsPanel)).edgeFadeEnabled,
       isFalse,
     );
+    expect(
+      tester.widget<LyricsPanel>(find.byType(LyricsPanel)).documentLive,
+      isFalse,
+    );
     await gesture.moveBy(const Offset(72, 0));
     await tester.pump();
     expect(tester.element(list), same(lyricsListElement));
@@ -628,6 +722,10 @@ void main() {
     expect(tester.element(list), same(lyricsListElement));
     expect(
       tester.widget<LyricsPanel>(find.byType(LyricsPanel)).edgeFadeEnabled,
+      isTrue,
+    );
+    expect(
+      tester.widget<LyricsPanel>(find.byType(LyricsPanel)).documentLive,
       isTrue,
     );
     expect(tester.takeException(), isNull);

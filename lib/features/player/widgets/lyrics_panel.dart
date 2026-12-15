@@ -13,10 +13,15 @@ class LyricsPanel extends ConsumerStatefulWidget {
     super.key,
     this.edgeFadeEnabled = true,
     this.horizontalPadding = playerContentInset,
+    this.documentLive = true,
   });
 
   final bool edgeFadeEnabled;
   final double horizontalPadding;
+
+  /// False while the pager is moving. Freezes lyric auto-scroll, timers and
+  /// per-line animation work even though PageView keeps adjacent pages mounted.
+  final bool documentLive;
 
   @override
   ConsumerState<LyricsPanel> createState() => _LyricsPanelState();
@@ -116,7 +121,7 @@ class _LyricsPanelState extends ConsumerState<LyricsPanel> {
           return FadeTransition(
             opacity: animation,
             child: LyricDocumentScope(
-              live: incoming,
+              live: incoming && widget.documentLive,
               child: RepaintBoundary(child: transitionChild),
             ),
           );

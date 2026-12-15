@@ -107,15 +107,35 @@ Future<void> showPlaybackQueueSheet(BuildContext context) {
   );
 }
 
+/// A one-shot "reveal the current row" request shared by the pager's recycled
+/// queue pages. The launcher raises [request]; the first queue page to lay out
+/// consumes it by raising [consumed] to the same value. Because the flag lives
+/// in this object rather than in each page, swiping new physical pages into
+/// view never repeats the jump to a deep row — which made page swipes stutter
+/// after a launcher jump.
+class QueueLocateRequest {
+  int request = 0;
+  int consumed = 0;
+
+  /// Offset the last reveal settled on. Recycled queue pages start here so a
+  /// swipe back still shows the current song without another post-frame jump.
+  double? locatedOffset;
+
+  bool get pending => consumed < request;
+}
+
 /// Queue page embedded in the player's three-page loop. The original bottom
 /// sheet keeps its own swipe-to-remove behavior; this page shows the animated
 /// playing bars on the current row and a "locate" pill at the bottom.
 class PlaybackQueuePage extends ConsumerStatefulWidget {
+  @visibleForTesting
+  static int debugLocateCalls = 0;
+
   const PlaybackQueuePage({
     super.key,
     this.horizontalPadding = 10,
-    this.autoLocateToken = 0,
-    this.onAutoLocateConsumed,
+    required this.locate,
+    this.deferLocate = false,
   });
 
   /// Left/right inset of the bottom action row. The player passes the same
@@ -123,39 +143,48 @@ class PlaybackQueuePage extends ConsumerStatefulWidget {
   /// coordinate.
   final double horizontalPadding;
 
-  /// Changing this token asks the queue to scroll the active track into view.
-  final int autoLocateToken;
-  final ValueChanged<int>? onAutoLocateConsumed;
+  /// Shared, one-shot reveal request. Consumed at most once across all the
+  /// recycled queue pages so swiping the pager never re-runs the jump.
+  final QueueLocateRequest locate;
+
+  /// Avoid jumping a deep list in the same frames as the horizontal pager
+  /// animation. The player clears this as soon as the pager settles.
+  final bool deferLocate;
 
   @override
   ConsumerState<PlaybackQueuePage> createState() => _PlaybackQueuePageState();
 }
 
 class _PlaybackQueuePageState extends ConsumerState<PlaybackQueuePage> {
-  final ScrollController _scrollController = ScrollController();
+  late final ScrollController _scrollController;
 
   @override
   void initState() {
     super.initState();
-    _scheduleAutoLocate();
+    _scrollController = ScrollController(
+      initialScrollOffset: widget.locate.locatedOffset ?? 0,
+    );
+    _maybeLocate();
   }
 
   @override
   void didUpdateWidget(covariant PlaybackQueuePage oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.autoLocateToken != widget.autoLocateToken) {
-      _scheduleAutoLocate();
-    }
+    _maybeLocate();
   }
 
-  void _scheduleAutoLocate() {
-    final token = widget.autoLocateToken;
-    if (token == 0) return;
+  void _maybeLocate() {
+    final locate = widget.locate;
+    if (!locate.pending || widget.deferLocate) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || token != widget.autoLocateToken) return;
+      if (!mounted) return;
+      // Another recycled page may have consumed the same request between
+      // scheduling and this callback; only the first one jumps.
+      if (!locate.pending) return;
       final state = ref.read(playerControllerProvider);
-      _locateCurrent(state.queueIndex, state.queue.length);
-      widget.onAutoLocateConsumed?.call(token);
+      if (_locateCurrent(state.queueIndex, state.queue.length)) {
+        locate.consumed = locate.request;
+      }
     });
   }
 
@@ -165,8 +194,10 @@ class _PlaybackQueuePageState extends ConsumerState<PlaybackQueuePage> {
     super.dispose();
   }
 
-  void _locateCurrent(int index, int count) {
-    if (index < 0 || index >= count || !_scrollController.hasClients) return;
+  bool _locateCurrent(int index, int count) {
+    if (index < 0 || index >= count || !_scrollController.hasClients) {
+      return false;
+    }
     final position = _scrollController.position;
     // Rows have a fixed extent, so the target offset is exact even if the row
     // has not been built yet.
@@ -175,11 +206,14 @@ class _PlaybackQueuePageState extends ConsumerState<PlaybackQueuePage> {
     final offset = (center - position.viewportDimension / 2)
         .clamp(position.minScrollExtent, position.maxScrollExtent)
         .toDouble();
-    if ((offset - position.pixels).abs() < 0.5) return;
+    PlaybackQueuePage.debugLocateCalls++;
+    widget.locate.locatedOffset = offset;
+    if ((offset - position.pixels).abs() < 0.5) return true;
     // This is a programmatic locate, often requested by the launcher while
     // the PageView is already animating. Jump instead of starting a competing
     // scroll animation; finger-driven list scrolling remains untouched.
     _scrollController.jumpTo(offset);
+    return true;
   }
 
   @override

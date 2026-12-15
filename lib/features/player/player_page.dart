@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -208,7 +210,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody> {
   static const int _loopStartPage = 1501; // 1501 % 3 == 1 → album
 
   late final PageController _pageController;
-  int _queueAutoLocateToken = 0;
+  final _queueLocate = QueueLocateRequest();
   int? _compactPagerPointer;
   Offset _compactPagerPointerDelta = Offset.zero;
   bool _compactPagerHorizontalDrag = false;
@@ -233,7 +235,10 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody> {
     if (!_pageController.hasClients) return false;
     final targetPage = logicalPage.clamp(0, 2);
     if (targetPage == 0) {
-      setState(() => _queueAutoLocateToken++);
+      // Raise a one-shot request; the first queue page to lay out consumes it.
+      // No setState here: the token lives in a shared object, so recycling
+      // queue pages during swipes cannot repeat the deep-row jump.
+      _queueLocate.request++;
     }
     final current = _pageController.page?.round() ?? _loopStartPage;
     final cycle = current ~/ _loopLogicalPages;
@@ -241,16 +246,32 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody> {
     if ((target - current).abs() > 1) {
       target = current + (targetPage - current % _loopLogicalPages);
     }
+    if (target == current) return true;
+    _animatePagerTo(target);
+    return true;
+  }
+
+  void _animatePagerTo(int target) {
+    // Mark the transition synchronously, before the animation's first frame.
+    // Adjacent lyrics freeze their clocks and the queue defers its deep-row
+    // locate instead of competing with the same frame's raster work.
+    _setCompactPagerScrolling(true);
     if (MediaQuery.disableAnimationsOf(context)) {
       _pageController.jumpToPage(target);
-      return true;
+      _setCompactPagerScrolling(false);
+      return;
     }
-    _pageController.animateToPage(
-      target,
-      duration: AppMotion.long,
-      curve: AppMotion.emphasized,
+    unawaited(
+      _pageController
+          .animateToPage(
+            target,
+            duration: AppMotion.long,
+            curve: AppMotion.emphasized,
+          )
+          .whenComplete(() {
+            if (mounted) _setCompactPagerScrolling(false);
+          }),
     );
-    return true;
   }
 
   void _openLyricsPage() {
@@ -258,15 +279,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody> {
     // The cover is logical page 1; lyrics is the next page to the right.
     final current = _pageController.page?.round() ?? _loopStartPage;
     final target = current + 1;
-    if (MediaQuery.disableAnimationsOf(context)) {
-      _pageController.jumpToPage(target);
-      return;
-    }
-    _pageController.animateToPage(
-      target,
-      duration: AppMotion.long,
-      curve: AppMotion.emphasized,
-    );
+    _animatePagerTo(target);
   }
 
   bool _handleCompactPagerScroll(ScrollNotification notification) {
@@ -435,7 +448,8 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody> {
                               horizontalPadding: widget.immersive
                                   ? contentInset + playerProgressTrackInset
                                   : playerProgressTrackInset,
-                              autoLocateToken: _queueAutoLocateToken,
+                              locate: _queueLocate,
+                              deferLocate: _compactPagerMoving,
                             ),
                           );
                         case 2:
@@ -445,6 +459,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody> {
                             clipBehavior: Clip.hardEdge,
                             child: LyricsPanel(
                               edgeFadeEnabled: !_compactPagerMoving,
+                              documentLive: !_compactPagerMoving,
                               horizontalPadding:
                                   contentInset + playerProgressTrackInset,
                             ),
