@@ -8,6 +8,7 @@ import '../../../core/storage/settings_store.dart';
 import '../../shell/player_pull_scope.dart';
 import '../../shell/player_transition.dart';
 import '../player_controller.dart';
+import '../zero_quick_mode.dart';
 import 'immersive_album_art.dart';
 import 'mini_lyrics_panel.dart';
 import 'player_corner_action.dart';
@@ -53,6 +54,7 @@ class AlbumPage extends ConsumerWidget {
     final square = ref.watch(
       settingsProvider.select((settings) => settings.squareAlbumCoverEnabled),
     );
+    final quickMode = ref.watch(zeroQuickModeProvider);
     final track = player.track;
     // Reserve the mini-lyric space before loading finishes. Otherwise its
     // arrival moves the real cover 36dp away from the captured flight endpoint.
@@ -200,14 +202,38 @@ class AlbumPage extends ConsumerWidget {
               Positioned(
                 right: cornerPadding,
                 bottom: 10,
-                child: PlayerCornerAction(
-                  icon: Icons.panorama_rounded,
-                  label: immersive ? '退出沉浸' : '沉浸播放',
-                  tooltip: immersive ? '退出沉浸式播放效果' : '开启沉浸式播放效果',
-                  active: immersive,
-                  onTap: () => ref
-                      .read(settingsProvider.notifier)
-                      .setImmersivePlayerEnabled(!immersive),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    // Quick mode stacks the cover-shape switch directly above
+                    // the immersive pill, sharing one right-hand column.
+                    if (quickMode) ...[
+                      PlayerCornerAction(
+                        key: const ValueKey('player-cover-shape'),
+                        icon: square
+                            ? Icons.circle_outlined
+                            : Icons.crop_square_rounded,
+                        label: square ? '圆形封面' : '方形封面',
+                        tooltip: square ? '切换为圆形封面' : '切换为方形封面',
+                        active: square,
+                        onTap: () => unawaited(
+                          ref
+                              .read(settingsProvider.notifier)
+                              .setSquareAlbumCoverEnabled(!square),
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                    ],
+                    PlayerCornerAction(
+                      icon: Icons.panorama_rounded,
+                      label: immersive ? '退出沉浸' : '沉浸播放',
+                      tooltip: immersive ? '退出沉浸式播放效果' : '开启沉浸式播放效果',
+                      active: immersive,
+                      onTap: () => ref
+                          .read(settingsProvider.notifier)
+                          .setImmersivePlayerEnabled(!immersive),
+                    ),
+                  ],
                 ),
               ),
           ],

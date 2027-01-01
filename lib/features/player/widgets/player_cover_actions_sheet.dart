@@ -47,7 +47,11 @@ Future<void> _showPlayerAppearanceSheet(BuildContext context) =>
       ),
     );
 
-Future<void> _addCurrentMusicToPlaylist(
+/// Adds [music] to a playlist picked from the browser sheet.
+///
+/// Public because the player's quick-action row reuses the exact same flow as
+/// the cover actions sheet, so both entry points behave identically.
+Future<void> addCurrentMusicToPlaylist(
   BuildContext context,
   WidgetRef ref,
   MusicInfo music,
@@ -200,7 +204,7 @@ class _PlayerCoverActionsSheet extends ConsumerWidget {
                 enabled: canAddToPlaylist,
                 disabledReason: missingMusicReason,
                 onPressed: () =>
-                    unawaited(_addCurrentMusicToPlaylist(context, ref, music!)),
+                    unawaited(addCurrentMusicToPlaylist(context, ref, music!)),
               ),
               action(
                 id: 'download',

@@ -10,6 +10,7 @@ import '../../theme/app_motion.dart';
 import '../shell/player_transition.dart';
 import 'player_controller.dart';
 import 'player_launch_request.dart';
+import 'zero_quick_mode.dart';
 import 'widgets/album_cluster.dart';
 import 'widgets/immersive_background.dart';
 import 'widgets/immersive_album_art.dart';
@@ -83,6 +84,14 @@ class _PlayerPageState extends ConsumerState<PlayerPage> {
     if (!oldWidget.active && widget.active) {
       final request = ref.read(playerLaunchRequestProvider);
       if (request != null) _handleLaunchRequest(request);
+    }
+    if (oldWidget.active && !widget.active) {
+      // Leaving the player drops the quick mode, so the next visit starts from
+      // the ordinary transport bar.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        ref.read(zeroQuickModeProvider.notifier).state = false;
+      });
     }
   }
 
@@ -215,9 +224,33 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody> {
   Offset _compactPagerPointerDelta = Offset.zero;
   bool _compactPagerHorizontalDrag = false;
   bool _compactPagerScrolling = false;
+  int? _handledPagerJumpToken;
 
   bool get _compactPagerMoving =>
       _compactPagerHorizontalDrag || _compactPagerScrolling;
+
+  /// Applies a quick-entry page jump coming from the transport bar.
+  ///
+  /// The request can arrive before the pager is laid out (the very first frame
+  /// after opening the player), so a failed attempt is retried once on the next
+  /// frame instead of being dropped — that was why tapping the cover/lyrics
+  /// entries looked dead while a paused track was on screen.
+  void _applyPagerJump(PlayerPagerJump jump, {bool retry = true}) {
+    if (_handledPagerJumpToken == jump.token) return;
+    final target = switch (jump.page) {
+      PlayerPagerPage.queue => 0,
+      PlayerPagerPage.cover => 1,
+      PlayerPagerPage.lyrics => 2,
+    };
+    if (showLogicalPage(target)) {
+      _handledPagerJumpToken = jump.token;
+      return;
+    }
+    if (!retry) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _applyPagerJump(jump, retry: false);
+    });
+  }
 
   @override
   void initState() {
@@ -344,6 +377,11 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody> {
 
   @override
   Widget build(BuildContext context) {
+    final quickMode = ref.watch(zeroQuickModeProvider);
+    ref.listen<PlayerPagerJump?>(playerPagerJumpProvider, (_, jump) {
+      if (jump == null) return;
+      _applyPagerJump(jump);
+    });
     final carPadModeEnabled =
         ref.watch(
           settingsProvider.select((settings) => settings.carPadModeEnabled),
@@ -406,87 +444,100 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody> {
       child: Column(
         children: [
           Expanded(
-            child: NotificationListener<OverscrollIndicatorNotification>(
-              key: const ValueKey('player-compact-pager-edge-guard'),
-              onNotification: (notification) {
-                if (notification.depth == 0) {
-                  notification.disallowIndicator();
-                }
-                return false;
-              },
-              child: Listener(
-                key: const ValueKey('player-compact-pager-pointer-guard'),
-                behavior: HitTestBehavior.translucent,
-                onPointerDown: _handleCompactPagerPointerDown,
-                onPointerMove: _handleCompactPagerPointerMove,
-                onPointerUp: _handleCompactPagerPointerEnd,
-                onPointerCancel: _handleCompactPagerPointerEnd,
-                child: NotificationListener<ScrollNotification>(
-                  onNotification: _handleCompactPagerScroll,
-                  child: PageView.builder(
-                    key: const ValueKey('player-compact-pager'),
-                    controller: _pageController,
-                    clipBehavior: Clip.hardEdge,
-                    itemCount: _loopTotalPages,
-                    // Virtual loop: map physical page → one of the three
-                    // logical pages. No onPageChanged / jumpToPage — swiping
-                    // is always a normal, continuous, finger-following scroll.
-                    itemBuilder: (context, index) {
-                      switch (index % _loopLogicalPages) {
-                        case 0:
-                          // Queue (left of the cover).
-                          return Padding(
-                            key: ValueKey('player-loop-queue-$index'),
-                            padding: EdgeInsets.symmetric(
-                              horizontal: widget.immersive ? 0 : contentInset,
-                            ),
-                            // The queue page's bottom pill lines up with the
-                            // lyrics translation toggle: the outer padding
-                            // supplies contentInset, the page adds the track
-                            // inset (or both when immersive has no outer pad).
-                            child: PlaybackQueuePage(
-                              horizontalPadding: widget.immersive
-                                  ? contentInset + playerProgressTrackInset
-                                  : playerProgressTrackInset,
-                              locate: _queueLocate,
-                              deferLocate: _compactPagerMoving,
-                            ),
-                          );
-                        case 2:
-                          // Lyrics (right of the cover).
-                          return ClipRect(
-                            key: ValueKey('player-loop-lyrics-$index'),
-                            clipBehavior: Clip.hardEdge,
-                            child: LyricsPanel(
-                              edgeFadeEnabled: !_compactPagerMoving,
-                              documentLive: !_compactPagerMoving,
-                              horizontalPadding:
-                                  contentInset + playerProgressTrackInset,
-                            ),
-                          );
-                        case 1:
-                        default:
-                          // Cover.
-                          return ClipRect(
-                            key: ValueKey('player-compact-album-clip-$index'),
-                            clipBehavior: Clip.hardEdge,
-                            child: Padding(
+            child: GestureDetector(
+              // Tapping empty space leaves quick mode. Only a tap recogniser is
+              // registered, so horizontal paging and vertical lyric scrolling
+              // keep winning their own gestures.
+              key: const ValueKey('player-quick-exit-area'),
+              behavior: HitTestBehavior.opaque,
+              onTap: quickMode
+                  ? () {
+                      unawaited(HapticFeedback.lightImpact());
+                      ref.read(zeroQuickModeProvider.notifier).state = false;
+                    }
+                  : null,
+              child: NotificationListener<OverscrollIndicatorNotification>(
+                key: const ValueKey('player-compact-pager-edge-guard'),
+                onNotification: (notification) {
+                  if (notification.depth == 0) {
+                    notification.disallowIndicator();
+                  }
+                  return false;
+                },
+                child: Listener(
+                  key: const ValueKey('player-compact-pager-pointer-guard'),
+                  behavior: HitTestBehavior.translucent,
+                  onPointerDown: _handleCompactPagerPointerDown,
+                  onPointerMove: _handleCompactPagerPointerMove,
+                  onPointerUp: _handleCompactPagerPointerEnd,
+                  onPointerCancel: _handleCompactPagerPointerEnd,
+                  child: NotificationListener<ScrollNotification>(
+                    onNotification: _handleCompactPagerScroll,
+                    child: PageView.builder(
+                      key: const ValueKey('player-compact-pager'),
+                      controller: _pageController,
+                      clipBehavior: Clip.hardEdge,
+                      itemCount: _loopTotalPages,
+                      // Virtual loop: map physical page → one of the three
+                      // logical pages. No onPageChanged / jumpToPage — swiping
+                      // is always a normal, continuous, finger-following scroll.
+                      itemBuilder: (context, index) {
+                        switch (index % _loopLogicalPages) {
+                          case 0:
+                            // Queue (left of the cover).
+                            return Padding(
+                              key: ValueKey('player-loop-queue-$index'),
                               padding: EdgeInsets.symmetric(
-                                horizontal: widget.immersive
-                                    ? 0
-                                    : playerContentInset,
+                                horizontal: widget.immersive ? 0 : contentInset,
                               ),
-                              child: AlbumPage(
-                                onOpenLyrics: _openLyricsPage,
-                                immersive: widget.immersive,
-                                cornerPadding: widget.immersive
+                              // The queue page's bottom pill lines up with the
+                              // lyrics translation toggle: the outer padding
+                              // supplies contentInset, the page adds the track
+                              // inset (or both when immersive has no outer pad).
+                              child: PlaybackQueuePage(
+                                horizontalPadding: widget.immersive
                                     ? contentInset + playerProgressTrackInset
                                     : playerProgressTrackInset,
+                                locate: _queueLocate,
+                                deferLocate: _compactPagerMoving,
                               ),
-                            ),
-                          );
-                      }
-                    },
+                            );
+                          case 2:
+                            // Lyrics (right of the cover).
+                            return ClipRect(
+                              key: ValueKey('player-loop-lyrics-$index'),
+                              clipBehavior: Clip.hardEdge,
+                              child: LyricsPanel(
+                                edgeFadeEnabled: !_compactPagerMoving,
+                                documentLive: !_compactPagerMoving,
+                                horizontalPadding:
+                                    contentInset + playerProgressTrackInset,
+                              ),
+                            );
+                          case 1:
+                          default:
+                            // Cover.
+                            return ClipRect(
+                              key: ValueKey('player-compact-album-clip-$index'),
+                              clipBehavior: Clip.hardEdge,
+                              child: Padding(
+                                padding: EdgeInsets.symmetric(
+                                  horizontal: widget.immersive
+                                      ? 0
+                                      : playerContentInset,
+                                ),
+                                child: AlbumPage(
+                                  onOpenLyrics: _openLyricsPage,
+                                  immersive: widget.immersive,
+                                  cornerPadding: widget.immersive
+                                      ? contentInset + playerProgressTrackInset
+                                      : playerProgressTrackInset,
+                                ),
+                              ),
+                            );
+                        }
+                      },
+                    ),
                   ),
                 ),
               ),

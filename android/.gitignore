@@ -5,9 +5,10 @@
 GeneratedPluginRegistrant.java
 .cxx/
 
-# Remember to never publicly share your keystore.
-# See https://flutter.dev/to/reference-keystore
+# 本仓库按要求把签名材料纳入版本库（android/signing/main.jks + main.properties），
+# 以便换机器/换仓库后仍能出「可覆盖安装」的包。
+# 风险已知悉：仓库公开时，任何拿到签名材料的人都可签出同签名 APK。
+# 其它渠道的签名配置仍保持忽略：
 key.properties
 **/*.keystore
-**/*.jks
-signing/*.properties
+!signing/*.jks

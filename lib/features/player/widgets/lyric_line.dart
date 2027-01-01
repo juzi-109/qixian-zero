@@ -10,6 +10,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/storage/settings_store.dart';
 import '../../../theme/app_motion.dart';
 import '../lyric_parser.dart';
+import '../zero_quick_mode.dart';
 import 'karaoke_line_text.dart';
 import 'lyric_typography.dart';
 import 'player_control_color.dart';
@@ -169,10 +170,14 @@ class LyricLineTile extends ConsumerWidget {
             (weight: settings.lyricFontWeight, size: settings.lyricFontSize),
       ),
     );
+    // Quick-mode sliders preview on the real lyrics; null means "use settings".
+    final preview = ref.watch(lyricFontPreviewProvider);
+    final weight = preview?.weight ?? font.weight;
+    final size = preview?.size ?? font.size;
     final blurDisabled = ref.watch(
       settingsProvider.select((settings) => settings.lyricViewBlurDisabled),
     );
-    final secondaryWeight = lyricSecondaryFontWeight(font.weight);
+    final secondaryWeight = lyricSecondaryFontWeight(weight);
     final ink = Theme.of(context).brightness == Brightness.dark
         ? Colors.white
         : ref.watch(playerLyricInkProvider) ?? const Color(0xFF050F19);
@@ -181,16 +186,16 @@ class LyricLineTile extends ConsumerWidget {
     final mainStyle = TextStyle(
       color: ink.withValues(alpha: line.hasWordTiming || active ? 1 : 0.3),
       fontFamilyFallback: kPlayerFontFallback,
-      fontSize: font.size,
-      fontWeight: FontWeight(font.weight.round()),
-      fontVariations: [FontVariation.weight(font.weight)],
+      fontSize: size,
+      fontWeight: FontWeight(weight.round()),
+      fontVariations: [FontVariation.weight(weight)],
       height: 1.20,
       letterSpacing: 0,
     );
     final subStyle = TextStyle(
       color: ink.withValues(alpha: active && !line.hasWordTiming ? 1 : 0.3),
       fontFamilyFallback: kPlayerFontFallback,
-      fontSize: lyricTranslationFontSize(font.size),
+      fontSize: lyricTranslationFontSize(size),
       fontWeight: FontWeight(secondaryWeight.round()),
       fontVariations: [FontVariation.weight(secondaryWeight)],
       height: 1.30,
@@ -259,9 +264,7 @@ class LyricLineTile extends ConsumerWidget {
               child: _LyricTextStyle(
                 duration: colorDuration,
                 curve: _kLyricFocusCurve,
-                style: subStyle.copyWith(
-                  fontSize: lyricRomanFontSize(font.size),
-                ),
+                style: subStyle.copyWith(fontSize: lyricRomanFontSize(size)),
                 child: Text(roman, textAlign: TextAlign.start),
               ),
             ),

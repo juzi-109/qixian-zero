@@ -15,8 +15,10 @@ import '../../../core/ui/app_sheet.dart';
 import '../../../theme/app_motion.dart';
 import '../../downloads/download_history_store.dart';
 import '../player_controller.dart';
+import '../zero_quick_mode.dart';
 import 'player_corner_action.dart';
 import 'player_palette.dart';
+import 'player_quality_sheet.dart';
 import 'track_change_switcher.dart';
 
 const _queueEntryHeight = 66.0;
@@ -226,11 +228,21 @@ class _PlaybackQueuePageState extends ConsumerState<PlaybackQueuePage> {
           track: state.track,
           playing: state.playing,
           loading: state.loading,
+          playbackMode: state.playbackMode,
         ),
       ),
     );
     final controller = ref.read(playerControllerProvider.notifier);
+    final quickMode = ref.watch(zeroQuickModeProvider);
     final showLocate = vm.queue.length > 1 && vm.queueIndex >= 0;
+    // In zero mode the queue row gets a "switch quality" pill to the left of
+    // "locate current". Local tracks, loading state and single-quality tracks
+    // have nothing to switch, so the pill stays hidden.
+    final canSwitchQuality = vm.track != null &&
+        !vm.track!.isLocal &&
+        !vm.loading &&
+        availablePlaybackQualityOptions(vm.track!).length > 1;
+    final showQuality = quickMode && canSwitchQuality;
     // Immersive page: no card, no border, no tinted background, and no header
     // line — it melts into the album backdrop like the cover and lyrics pages.
     // Only a transparent list remains, so nothing breaks the immersion.
@@ -241,10 +253,11 @@ class _PlaybackQueuePageState extends ConsumerState<PlaybackQueuePage> {
               ? ListView.separated(
                   key: const ValueKey('player-loop-queue-list'),
                   controller: _scrollController,
-                  padding: const EdgeInsets.fromLTRB(
+                  padding: EdgeInsets.fromLTRB(
                     10,
                     _queuePageTopPadding,
                     10,
+                    // Leave room for the floating quick pill when it is shown.
                     16,
                   ),
                   itemCount: vm.queue.length,
@@ -274,10 +287,11 @@ class _PlaybackQueuePageState extends ConsumerState<PlaybackQueuePage> {
               : vm.track == null
               ? const _PlaybackQueueEmpty()
               : ListView(
-                  padding: const EdgeInsets.fromLTRB(
+                  padding: EdgeInsets.fromLTRB(
                     10,
                     _queuePageTopPadding,
                     10,
+                    // Leave room for the floating quick pill when it is shown.
                     16,
                   ),
                   children: [
@@ -292,7 +306,7 @@ class _PlaybackQueuePageState extends ConsumerState<PlaybackQueuePage> {
                   ],
                 ),
         ),
-        if (showLocate)
+        if (showLocate || showQuality)
           Padding(
             padding: EdgeInsets.fromLTRB(
               widget.horizontalPadding,
@@ -300,13 +314,39 @@ class _PlaybackQueuePageState extends ConsumerState<PlaybackQueuePage> {
               widget.horizontalPadding,
               10,
             ),
+            // "Switch quality" sits on the same row to the left of "locate
+            // current". Both are inline pills, so the list keeps its height and
+            // no floating element covers a queue row.
             child: Align(
               alignment: Alignment.centerRight,
-              child: PlayerCornerAction(
-                icon: Icons.my_location_rounded,
-                label: '定位当前',
-                tooltip: '定位到当前播放歌曲',
-                onTap: () => _locateCurrent(vm.queueIndex, vm.queue.length),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (showQuality)
+                    PlayerCornerAction(
+                      key: const ValueKey('player-queue-switch-quality'),
+                      icon: Icons.graphic_eq_rounded,
+                      label: '切换音质',
+                      tooltip: '切换播放音质',
+                      onTap: () => unawaited(
+                        showPlaybackQualityDialog(
+                          context,
+                          ref,
+                          track: vm.track!,
+                        ),
+                      ),
+                    ),
+                  if (showQuality && showLocate)
+                    const SizedBox(width: 8),
+                  if (showLocate)
+                    PlayerCornerAction(
+                      icon: Icons.my_location_rounded,
+                      label: '定位当前',
+                      tooltip: '定位到当前播放歌曲',
+                      onTap: () =>
+                          _locateCurrent(vm.queueIndex, vm.queue.length),
+                    ),
+                ],
               ),
             ),
           ),
