@@ -10,10 +10,11 @@ import '../../../theme/app_motion.dart';
 import '../player_controller.dart';
 import '../zero_quick_mode.dart';
 import 'playback_queue_sheet.dart';
-import 'player_cover_actions_sheet.dart';
 import 'player_palette.dart';
-import 'player_control_color.dart';
 import 'player_layout.dart';
+import 'player_control_color.dart';
+import 'player_quality_sheet.dart';
+import '../../playlists/widgets/playlist_picker_dialog.dart';
 import 'player_slider_thumb_shape.dart';
 import '../../search/widgets/quality_picker_sheet.dart';
 
@@ -58,6 +59,13 @@ class _TransportBarState extends ConsumerState<TransportBar> {
     super.dispose();
   }
 
+  /// Quick-mode page switch: the pager lives in another subtree, so the jump
+  /// travels through [playerPagerJumpProvider] and is consumed by player page.
+  void _jumpTo(PlayerPagerPage page) {
+    unawaited(HapticFeedback.lightImpact());
+    ref.read(playerPagerJumpProvider.notifier).state = nextPlayerPagerJump(page);
+  }
+
   void _showHint(String text) {
     _hintTimer?.cancel();
     setState(() => _hint = text);
@@ -73,18 +81,65 @@ class _TransportBarState extends ConsumerState<TransportBar> {
     await controller.seek(Duration(milliseconds: target));
   }
 
-  void _requestPage(WidgetRef ref, PlayerPagerPage page) {
-    unawaited(HapticFeedback.lightImpact());
-    _showHint(switch (page) {
-      PlayerPagerPage.cover => '封面',
-      PlayerPagerPage.lyrics => '字体',
-      PlayerPagerPage.queue => '列表',
-    });
-    // Straight to the pager, so the jump also works when the player is already
-    // open (for example while the track is paused).
-    ref.read(playerPagerJumpProvider.notifier).state = nextPlayerPagerJump(
-      page,
-    );
+  void _showAddToPlaylist(WidgetRef ref) {
+    final PlayerController player = ref.read(playerControllerProvider.notifier);
+    final music = player.currentMusic;
+    if (music == null) {
+      showAppToast(context, '当前没有可添加的歌曲。');
+      return;
+    }
+    // Same glass dialog as 下载 / 切换歌单 so the three quick actions match.
+    unawaited(showAddMusicToPlaylistDialog(context, ref, music));
+  }
+
+  void _showPlaybackQuality(WidgetRef ref) {
+    final PlayerState state = ref.read(playerControllerProvider);
+    final PlayerController player =
+        ref.read(playerControllerProvider.notifier);
+    final track = state.track;
+    final music = player.currentMusic;
+    if (music == null || track == null) {
+      showAppToast(context, '当前没有可切换音质的歌曲。');
+      return;
+    }
+    if (track.isLocal) {
+      showAppToast(context, '本地歌曲暂不支持切换音质。');
+      return;
+    }
+    if (state.loading) {
+      showAppToast(context, '正在加载歌曲，暂时无法切换音质。');
+      return;
+    }
+    if (availablePlaybackQualityOptions(track).length <= 1) {
+      showAppToast(context, '暂无其他播放音质。');
+      return;
+    }
+    // Same glass dialog as the download picker: quality chips plus one confirm
+    // action, only the title and button text differ.
+    unawaited(showPlaybackQualityDialog(context, ref, track: track));
+  }
+
+  void _removeCurrentFromQueue(WidgetRef ref) {
+    final PlayerState state = ref.read(playerControllerProvider);
+    final PlayerController player =
+        ref.read(playerControllerProvider.notifier);
+    final queue = state.queue;
+    final index = state.queueIndex;
+    if (index < 0 || index >= queue.length) {
+      showAppToast(context, '当前歌曲不在播放列表中。');
+      return;
+    }
+    final entry = queue[index];
+    final music = player.currentMusic;
+    final matchesCurrent = entry.id.isNotEmpty &&
+        (music == null ||
+            entry.musicInfo?.id == music.id &&
+                entry.sourceCode == music.source.code);
+    if (!matchesCurrent) {
+      showAppToast(context, '当前歌曲与列表条目不一致，未执行移除。');
+      return;
+    }
+    unawaited(player.removeQueueEntry(entry));
   }
 
   @override
@@ -229,13 +284,13 @@ class _TransportBarState extends ConsumerState<TransportBar> {
                         Row(
                           children: [
                             if (quick)
-                              _QuickSlot(
-                                icon: AppQuickIcons.cover,
-                                label: '封面页',
+                              _QuickEntryPill(
+                                text: '封面',
                                 color: controlColor,
-                                alignment: Alignment.centerLeft,
-                                onTap: () =>
-                                    _requestPage(ref, PlayerPagerPage.cover),
+                                onTap: () {
+                                  _showHint('封面');
+                                  _jumpTo(PlayerPagerPage.cover);
+                                },
                               )
                             else
                               _ProgressLabel(
@@ -253,15 +308,42 @@ class _TransportBarState extends ConsumerState<TransportBar> {
                                   ),
                                 ),
                               ),
+                            if (quick) ...[
+                              const SizedBox(width: 10),
+                              _TimeRowAction(
+                                iconWidget: (color) =>
+                                    _AddToPlaylistIcon(color: color),
+                                tooltip: '添加到歌单',
+                                color: canTouchLibrary
+                                    ? controlColor
+                                    : controlColor.withValues(alpha: 0.35),
+                                onTap: canTouchLibrary
+                                    ? () => _showAddToPlaylist(ref)
+                                    : null,
+                              ),
+                            ],
                             const Spacer(),
+                            if (quick) ...[
+                              _TimeRowAction(
+                                icon: Icons.remove_circle_outline_rounded,
+                                tooltip: '从播放列表移除',
+                                color: canControl
+                                    ? controlColor
+                                    : controlColor.withValues(alpha: 0.35),
+                                onTap: canControl
+                                    ? () => _removeCurrentFromQueue(ref)
+                                    : null,
+                              ),
+                              const SizedBox(width: 10),
+                            ],
                             if (quick)
-                              _QuickSlot(
-                                icon: AppQuickIcons.lyrics,
-                                label: '歌词页',
+                              _QuickEntryPill(
+                                text: '歌词',
                                 color: controlColor,
-                                alignment: Alignment.centerRight,
-                                onTap: () =>
-                                    _requestPage(ref, PlayerPagerPage.lyrics),
+                                onTap: () {
+                                  _showHint('歌词');
+                                  _jumpTo(PlayerPagerPage.lyrics);
+                                },
                               )
                             else
                               _ProgressLabel(
@@ -301,9 +383,8 @@ class _TransportBarState extends ConsumerState<TransportBar> {
                     children: [
                       if (quick)
                         _QuickAction(
-                          iconWidget: (color) =>
-                              _AddToPlaylistIcon(color: color),
-                          tooltip: '添加到歌单',
+                          icon: Icons.graphic_eq_rounded,
+                          tooltip: '切换音质',
                           color: canTouchLibrary ? ink : controlColor,
                           onTap: () {
                             if (music == null || !canTouchLibrary) {
@@ -314,9 +395,7 @@ class _TransportBarState extends ConsumerState<TransportBar> {
                               );
                               return;
                             }
-                            unawaited(
-                              addCurrentMusicToPlaylist(context, ref, music),
-                            );
+                            _showPlaybackQuality(ref);
                           },
                         )
                       else
@@ -412,10 +491,8 @@ class _TransportBarState extends ConsumerState<TransportBar> {
   }
 }
 
-/// Icons shared by the quick slots so the two rows stay visually paired.
+/// Icons shared by the quick actions so the two rows stay visually paired.
 abstract final class AppQuickIcons {
-  static const IconData cover = Icons.album_rounded;
-  static const IconData lyrics = Icons.lyrics_rounded;
   static const IconData download = Icons.download_rounded;
 }
 
@@ -483,6 +560,45 @@ class _ZeroBrandButton extends ConsumerWidget {
 /// The bubble is inline so it never moves the label itself: the left label
 /// grows to the right, the right one grows to the left, and the flexible gap
 /// between them absorbs the difference.
+/// Quick-mode replacement for a time label: plain text naming the page it opens
+/// (left → 封面, right → 歌词).
+///
+/// No capsule, no border, no padding — it is the time label with words instead
+/// of digits, so turning quick mode on looks like the same row it was before.
+/// It occupies the label's slot, so nothing else in the row moves.
+class _QuickEntryPill extends StatelessWidget {
+  const _QuickEntryPill({
+    required this.text,
+    required this.color,
+    required this.onTap,
+  });
+
+  final String text;
+  final Color color;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      label: '打开$text页',
+      child: GestureDetector(
+        key: ValueKey('player-quick-entry-$text'),
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: Text(
+          text,
+          style: TextStyle(
+            color: color,
+            fontSize: 15,
+            fontWeight: FontWeight.w500,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _ProgressLabel extends StatelessWidget {
   const _ProgressLabel({
     required this.text,
@@ -559,34 +675,43 @@ class _HintPill extends StatelessWidget {
 /// A quick-mode entry that replaces one of the two progress labels.
 ///
 /// Height matches the label line so switching modes never shifts the row.
-class _QuickSlot extends StatelessWidget {
-  const _QuickSlot({
-    required this.icon,
-    required this.label,
+/// Compact action placed on the same row as the elapsed/total labels.
+///
+/// It keeps the label's 15dp text baseline and uses a 24dp hit box, so the
+/// added-to-playlist and remove-from-queue controls do not push the time row.
+class _TimeRowAction extends StatelessWidget {
+  const _TimeRowAction({
+    this.icon,
+    this.iconWidget,
+    required this.tooltip,
     required this.color,
-    required this.alignment,
     required this.onTap,
-  });
+  }) : assert(icon != null || iconWidget != null);
 
-  final IconData icon;
-  final String label;
+  final IconData? icon;
+  final Widget Function(Color color)? iconWidget;
+  final String tooltip;
   final Color color;
-  final Alignment alignment;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
+    final glyph = icon;
     return Tooltip(
-      message: label,
+      message: tooltip,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
         child: SizedBox(
-          height: 21,
-          width: 46,
-          child: Align(
-            alignment: alignment,
-            child: Icon(icon, size: 19, color: color),
+          width: 24,
+          height: 24,
+          child: Center(
+            child: glyph != null
+                ? Icon(glyph, size: 20, color: color)
+                : FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: iconWidget!(color),
+                  ),
           ),
         ),
       ),
@@ -638,7 +763,7 @@ class _AddToPlaylistIcon extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return SizedBox.square(
-      dimension: 25,
+      dimension: 22,
       child: CustomPaint(painter: _AddToPlaylistPainter(color)),
     );
   }

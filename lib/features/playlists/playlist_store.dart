@@ -335,9 +335,11 @@ class LocalPlaylistNotifier extends Notifier<List<LocalPlaylist>> {
     final removed = current.tracks.length - tracks.length;
     if (removed == 0) return 0;
 
+    final immutable = List<PlaylistTrack>.unmodifiable(tracks);
     final next = [...state];
     next[index] = current.copyWith(
-      tracks: List<PlaylistTrack>.unmodifiable(tracks),
+      tracks: immutable,
+      coverUrl: _derivedCoverUrl(current, immutable),
       updatedAt: DateTime.now(),
     );
     state = List<LocalPlaylist>.unmodifiable(next);
@@ -456,11 +458,30 @@ class LocalPlaylistNotifier extends Notifier<List<LocalPlaylist>> {
     final next = [...state];
     next[index] = current.copyWith(
       tracks: merged.tracks,
+      coverUrl: _derivedCoverUrl(current, merged.tracks),
       updatedAt: DateTime.now(),
     );
     state = List<LocalPlaylist>.unmodifiable(next);
     await _persist();
     return merged.added;
+  }
+
+  /// Self-built playlists wear the artwork of the track added last.
+  ///
+  /// New entries are prepended, so the newest is the head of [tracks]; if that
+  /// one has no remote artwork (e.g. a local file) the newest entry that does
+  /// wins, so the row never loses its cover. Online imports keep the cover the
+  /// platform supplied.
+  static String? _derivedCoverUrl(
+    LocalPlaylist playlist,
+    List<PlaylistTrack> tracks,
+  ) {
+    if (playlist.isOnlineImport) return playlist.coverUrl;
+    for (final track in tracks) {
+      final pic = track.picUrl?.trim();
+      if (pic != null && pic.isNotEmpty) return pic;
+    }
+    return null;
   }
 
   String _validatedUniqueName(String value, {String? excludingId}) {

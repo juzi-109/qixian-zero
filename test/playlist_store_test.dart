@@ -50,6 +50,26 @@ void main() {
       expect(notifier.create('   '), throwsA(isA<PlaylistStoreException>()));
     });
 
+    test('self-built playlist wears the artwork of the last added track', () async {
+      final notifier = container.read(localPlaylistsProvider.notifier);
+      final playlist = await notifier.create('通勤');
+
+      await notifier.addMusic(playlist.id, _music('old', '先加的'));
+      await notifier.addMusic(playlist.id, _music('new', '后加的'));
+
+      var stored = notifier.byId(playlist.id)!;
+      expect(stored.coverUrl, 'https://example.com/new.jpg');
+
+      // Dropping the newest entry hands the cover to the next newest one.
+      await notifier.removeTrack(playlist.id, stored.tracks.first.identityKey);
+      stored = notifier.byId(playlist.id)!;
+      expect(stored.coverUrl, 'https://example.com/old.jpg');
+
+      await notifier.removeTrack(playlist.id, stored.tracks.single.identityKey);
+      stored = notifier.byId(playlist.id)!;
+      expect(stored.coverUrl, isNull);
+    });
+
     test('adds local entries in bulk, deduplicates, and restores', () async {
       final notifier = container.read(localPlaylistsProvider.notifier);
       final playlist = await notifier.create('本地收藏');

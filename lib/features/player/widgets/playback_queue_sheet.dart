@@ -12,13 +12,14 @@ import 'package:prism_ui/prism_ui.dart' as prism;
 import '../../../core/services/tagger.dart';
 import '../../../core/ui/cover_image_source.dart';
 import '../../../core/ui/app_sheet.dart';
+import '../../playlists/playlist_store.dart';
+import '../../playlists/widgets/playlist_picker_dialog.dart';
 import '../../../theme/app_motion.dart';
 import '../../downloads/download_history_store.dart';
 import '../player_controller.dart';
 import '../zero_quick_mode.dart';
 import 'player_corner_action.dart';
 import 'player_palette.dart';
-import 'player_quality_sheet.dart';
 import 'track_change_switcher.dart';
 
 const _queueEntryHeight = 66.0;
@@ -235,14 +236,11 @@ class _PlaybackQueuePageState extends ConsumerState<PlaybackQueuePage> {
     final controller = ref.read(playerControllerProvider.notifier);
     final quickMode = ref.watch(zeroQuickModeProvider);
     final showLocate = vm.queue.length > 1 && vm.queueIndex >= 0;
-    // In zero mode the queue row gets a "switch quality" pill to the left of
-    // "locate current". Local tracks, loading state and single-quality tracks
-    // have nothing to switch, so the pill stays hidden.
-    final canSwitchQuality = vm.track != null &&
-        !vm.track!.isLocal &&
-        !vm.loading &&
-        availablePlaybackQualityOptions(vm.track!).length > 1;
-    final showQuality = quickMode && canSwitchQuality;
+    // In zero mode the queue row gets a "切换歌单" pill to the left of
+    // "locate current". Switching the queue needs at least one local playlist,
+    // so the pill stays hidden while the library is empty.
+    final playlistCount = ref.watch(localPlaylistsProvider).length;
+    final showSwitchPlaylist = quickMode && playlistCount > 0;
     // Immersive page: no card, no border, no tinted background, and no header
     // line — it melts into the album backdrop like the cover and lyrics pages.
     // Only a transparent list remains, so nothing breaks the immersion.
@@ -306,7 +304,7 @@ class _PlaybackQueuePageState extends ConsumerState<PlaybackQueuePage> {
                   ],
                 ),
         ),
-        if (showLocate || showQuality)
+        if (showLocate || showSwitchPlaylist)
           Padding(
             padding: EdgeInsets.fromLTRB(
               widget.horizontalPadding,
@@ -322,21 +320,17 @@ class _PlaybackQueuePageState extends ConsumerState<PlaybackQueuePage> {
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  if (showQuality)
+                  if (showSwitchPlaylist)
                     PlayerCornerAction(
-                      key: const ValueKey('player-queue-switch-quality'),
-                      icon: Icons.graphic_eq_rounded,
-                      label: '切换音质',
-                      tooltip: '切换播放音质',
+                      key: const ValueKey('player-queue-switch-playlist'),
+                      icon: Icons.queue_music_rounded,
+                      label: '切换歌单',
+                      tooltip: '切换播放歌单',
                       onTap: () => unawaited(
-                        showPlaybackQualityDialog(
-                          context,
-                          ref,
-                          track: vm.track!,
-                        ),
+                        showSwitchPlaylistDialog(context, ref),
                       ),
                     ),
-                  if (showQuality && showLocate)
+                  if (showSwitchPlaylist && showLocate)
                     const SizedBox(width: 8),
                   if (showLocate)
                     PlayerCornerAction(

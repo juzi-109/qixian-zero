@@ -265,11 +265,15 @@ class LocalPlaylist {
 
   bool get isOnlineImport => onlinePlaylistId != null && onlineSource != null;
 
+  /// Sentinel so [copyWith] can tell "leave the cover alone" from "clear it".
+  static const Object _keepCoverUrl = Object();
+
   LocalPlaylist copyWith({
     String? name,
     List<PlaylistTrack>? tracks,
     DateTime? updatedAt,
     List<String>? onlineTrackIds,
+    Object? coverUrl = _keepCoverUrl,
   }) {
     return LocalPlaylist(
       id: id,
@@ -280,7 +284,9 @@ class LocalPlaylist {
       originPlaylistId: originPlaylistId,
       originSourceCode: originSourceCode,
       onlineTrackIds: onlineTrackIds ?? this.onlineTrackIds,
-      coverUrl: coverUrl,
+      coverUrl: identical(coverUrl, _keepCoverUrl)
+          ? this.coverUrl
+          : coverUrl as String?,
       creator: creator,
       description: description,
     );
